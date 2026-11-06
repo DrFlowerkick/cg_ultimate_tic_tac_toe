@@ -5,7 +5,7 @@ use my_lib::my_optimizer::*;
 use statrs::statistics::Statistics;
 use std::fs::File;
 use std::io::{BufWriter, Write};
-use tracing::{info, span, Level};
+use tracing::{Level, info, span};
 
 fn main() {
     if let Err(err) = run() {

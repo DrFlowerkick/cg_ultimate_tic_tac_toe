@@ -1,5 +1,5 @@
 use my_lib::my_mcts::{
-    CachedUTC, DynamicC, HeuristicCutoff, MCTSAlgo, MCTSGame, PlainMCTS, PlainTTHashMap,
+    DynamicC, HeuristicCutoff, HybridWithScoreCache, MCTSAlgo, MCTSGame, MCTSTree, MostVisitedAndMaxMean, PlainMCTS, PlainTTHashMap, PlainTree, SolverBounds
 };
 use my_lib::my_tic_tac_toe::TicTacToeStatus;
 
@@ -9,7 +9,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cg_ultimate_tic_tac_toe::{
-    HPWDefaultTTTNoGameCache, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig, UltTTTMCTSConfig,
+    HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig, UltTTTMCTSConfig,
     UltTTTMCTSGame, UltTTTMove,
 };
 
@@ -18,14 +18,6 @@ macro_rules! parse_input {
         $x.trim().parse::<$t>().unwrap()
     };
 }
-
-/**
- * Auto-generated code below aims at helping you parse
- * the standard input according to the problem statement.
- **/
-
-// Write an action using println!("message...");
-// To debug: eprintln!("Debug message...");
 
 fn main() {
     let mut start = Instant::now();
@@ -66,19 +58,26 @@ fn main() {
         UltTTTMCTSGame,
         UltTTTHeuristic,
         UltTTTMCTSConfig,
-        CachedUTC,
-        PlainTTHashMap<UltTTT>,
         DynamicC,
-        HPWDefaultTTTNoGameCache,
+        HPWDefaultTTT,
         HeuristicCutoff,
+        MostVisitedAndMaxMean,
+        SolverBounds<UltTTTMCTSGame>,
+    >;
+    type UltTTTMCTSTree = PlainTree<
+        UltTTTMCTSGame,
+        UltTTTHeuristic,
+        UltTTTMCTS,
+        HybridWithScoreCache,
+        PlainTTHashMap<UltTTT>,
     >;
     let mut game_data = UltTTT::new();
     let mut mcts_ult_ttt = UltTTTMCTS::new(
         UltTTTMCTSConfig::optimized_v05_initial_phase(),
         UltTTTHeuristicConfig::optimized_v05(),
-        expected_num_nodes,
     );
-    mcts_ult_ttt.set_root(&game_data);
+    let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
+    mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2);
 
     // init variables
     let mut turn_counter = 0;
@@ -87,10 +86,13 @@ fn main() {
     let mut instant_input_received = Instant::now();
     let mut input_received = false;
     let mut number_of_iterations = 0;
+    let mut solver = None;
     eprintln!("Starting pre-filling tree");
     loop {
         match rx.try_recv() {
             Ok((opponent_row, opponent_col)) => {
+                // reset solver to None, since outcome may change from Draw to Win
+                solver = None;
                 // codingame input received: opponent move or initial input
                 let time_elapsed = start.elapsed();
                 if first_turn {
@@ -111,9 +113,8 @@ fn main() {
                         game_data = UltTTTMCTSGame::apply_move(
                             &game_data,
                             &UltTTTMove::try_from(opp_action).unwrap(),
-                            &mut mcts_ult_ttt.game_cache,
                         );
-                        if !mcts_ult_ttt.set_root(&game_data) {
+                        if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2) {
                             eprintln!("Reset root of secondary_mcts_ult_ttt.");
                         }
                         // set exploration boost with me as Second
@@ -135,10 +136,9 @@ fn main() {
                     game_data = UltTTTMCTSGame::apply_move(
                         &game_data,
                         &UltTTTMove::try_from(opp_action).unwrap(),
-                        &mut mcts_ult_ttt.game_cache,
                     );
                     // set root to opponent move
-                    if !mcts_ult_ttt.set_root(&game_data) {
+                    if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2) {
                         eprintln!("Reset root after opponent move in turn {}.", turn_counter);
                     }
                 }
@@ -153,8 +153,13 @@ fn main() {
                 }
                 // expand mcts tree until new input is received and
                 // time_out after received input is reached
-                mcts_ult_ttt.iterate();
-                number_of_iterations += 1;
+                if solver.is_none() {
+                    solver = mcts_ult_ttt.iterate(&mut mcts_ult_ttt_tree);
+                    number_of_iterations += 1;
+                    if let Some(outcome) = solver {
+                        eprintln!("Minimum guaranteed outcome: {:?}", outcome);
+                    }
+                }
                 if input_received && instant_input_received.elapsed() > time_out {
                     eprintln!(
                         "time from my perspective: {:?}",
@@ -167,16 +172,15 @@ fn main() {
                         turn_counter, number_of_iterations
                     );
                     // select my move and send it to codingame
-                    let selected_move = *mcts_ult_ttt.select_move();
+                    let selected_move = *mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
                     game_data = UltTTTMCTSGame::apply_move(
                         &game_data,
                         &selected_move,
-                        &mut mcts_ult_ttt.game_cache,
                     );
                     selected_move.execute_action();
                     // set root to my move; we expect to always find root, since we selected move from existing nodes
-                    assert!(mcts_ult_ttt.set_root(&game_data));
-                    eprintln!("Size of tree: {}", mcts_ult_ttt.tree.nodes.len());
+                    assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2));
+                    eprintln!("Size of tree: {}", mcts_ult_ttt_tree.get_tree_size());
                     // reset variables and timer
                     number_of_iterations = 0;
                     time_out = time_out_successive_turns;

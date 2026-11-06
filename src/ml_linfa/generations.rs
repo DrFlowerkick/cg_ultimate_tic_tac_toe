@@ -1,19 +1,31 @@
 // definitions of generations
 
-use super::UltMCTSTraining;
-use crate::{UltTTTMCTSConfig, UltTTTMCTSGame};
+use super::{UltMCTSTraining, UltMCTSTrainingTree};
+use crate::{UltTTT, UltTTTMCTSConfig, UltTTTMCTSGame};
 use my_lib::my_mcts::{
-    BaseConfig, CachedUTC, DefaultSimulationPolicy, DynamicC, NoHeuristic, ProgressiveWidening,
+    BaseConfig, DefaultSimulationPolicy, DynamicC, HybridWithScoreCache, MostVisitedAndMaxMean,
+    NoHeuristic, PlainTTHashMap, ProgressiveWidening, SolverBounds,
 };
 use std::collections::HashMap;
 
 // Generation 0
 pub type MCTSGenV00 = UltMCTSTraining<
     NoHeuristic,
-    CachedUTC,
     DynamicC,
     ProgressiveWidening<UltTTTMCTSGame, UltTTTMCTSConfig>,
     DefaultSimulationPolicy,
+    MostVisitedAndMaxMean,
+    SolverBounds<UltTTTMCTSGame>,
+>;
+pub type MCTSGenV00Tree = UltMCTSTrainingTree<
+    NoHeuristic,
+    DynamicC,
+    ProgressiveWidening<UltTTTMCTSGame, UltTTTMCTSConfig>,
+    DefaultSimulationPolicy,
+    MostVisitedAndMaxMean,
+    SolverBounds<UltTTTMCTSGame>,
+    HybridWithScoreCache,
+    PlainTTHashMap<UltTTT>,
 >;
 
 impl UltTTTMCTSConfig {

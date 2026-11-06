@@ -1,8 +1,8 @@
 // This version of main does not use any heuristic feature and no expansion boost
 
 use my_lib::my_mcts::{
-    CachedUTC, DefaultSimulationPolicy, DynamicC, ExpandAll, MCTSAlgo, MCTSGame, NoHeuristic,
-    NoTranspositionTable, PlainMCTS,
+    DefaultSimulationPolicy, DynamicC, ExpandAll, MCTSAlgo, MCTSGame, MCTSTree, MostVisited,
+    NoHeuristic, NoSolver, NoTranspositionTable, NodeOnly, PlainMCTS, PlainTree,
 };
 use my_lib::my_tic_tac_toe::TicTacToeStatus;
 
@@ -18,14 +18,6 @@ macro_rules! parse_input {
         $x.trim().parse::<$t>().unwrap()
     };
 }
-
-/**
- * Auto-generated code below aims at helping you parse
- * the standard input according to the problem statement.
- **/
-
-// Write an action using println!("message...");
-// To debug: eprintln!("Debug message...");
 
 fn main() {
     let mut start = Instant::now();
@@ -66,19 +58,18 @@ fn main() {
         UltTTTMCTSGame,
         NoHeuristic,
         UltTTTMCTSConfig,
-        CachedUTC,
-        NoTranspositionTable,
         DynamicC,
-        ExpandAll,
+        ExpandAll<UltTTTMCTSGame>,
         DefaultSimulationPolicy,
+        MostVisited,
+        NoSolver,
     >;
+    type UltTTTMCTSTree =
+        PlainTree<UltTTTMCTSGame, NoHeuristic, UltTTTMCTS, NodeOnly, NoTranspositionTable>;
     let mut game_data = UltTTT::new();
-    let mut mcts_ult_ttt = UltTTTMCTS::new(
-        UltTTTMCTSConfig::default(),
-        NoHeuristic {},
-        expected_num_nodes,
-    );
-    mcts_ult_ttt.set_root(&game_data);
+    let mut mcts_ult_ttt = UltTTTMCTS::new(UltTTTMCTSConfig::default(), NoHeuristic {});
+    let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
+    mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2);
 
     // init variables
     let mut turn_counter = 0;
@@ -111,9 +102,8 @@ fn main() {
                         game_data = UltTTTMCTSGame::apply_move(
                             &game_data,
                             &UltTTTMove::try_from(opp_action).unwrap(),
-                            &mut mcts_ult_ttt.game_cache,
                         );
-                        if !mcts_ult_ttt.set_root(&game_data) {
+                        if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2) {
                             eprintln!("Reset root of secondary_mcts_ult_ttt.");
                         }
                         // set exploration boost with me as Second
@@ -135,10 +125,9 @@ fn main() {
                     game_data = UltTTTMCTSGame::apply_move(
                         &game_data,
                         &UltTTTMove::try_from(opp_action).unwrap(),
-                        &mut mcts_ult_ttt.game_cache,
                     );
                     // set root to opponent move
-                    if !mcts_ult_ttt.set_root(&game_data) {
+                    if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2) {
                         eprintln!("Reset root after opponent move in turn {}.", turn_counter);
                     }
                 }
@@ -153,7 +142,7 @@ fn main() {
                 }
                 // expand mcts tree until new input is received and
                 // time_out after received input is reached
-                mcts_ult_ttt.iterate();
+                mcts_ult_ttt.iterate(&mut mcts_ult_ttt_tree);
                 number_of_iterations += 1;
                 if input_received && instant_input_received.elapsed() > time_out {
                     eprintln!(
@@ -167,16 +156,12 @@ fn main() {
                         turn_counter, number_of_iterations
                     );
                     // select my move and send it to codingame
-                    let selected_move = *mcts_ult_ttt.select_move();
-                    game_data = UltTTTMCTSGame::apply_move(
-                        &game_data,
-                        &selected_move,
-                        &mut mcts_ult_ttt.game_cache,
-                    );
+                    let selected_move = *mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
+                    game_data = UltTTTMCTSGame::apply_move(&game_data, &selected_move);
                     selected_move.execute_action();
                     // set root to my move; we expect to always find root, since we selected move from existing nodes
-                    assert!(mcts_ult_ttt.set_root(&game_data));
-                    eprintln!("Size of tree: {}", mcts_ult_ttt.tree.nodes.len());
+                    assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2));
+                    eprintln!("Size of tree: {}", mcts_ult_ttt_tree.get_tree_size());
                     // reset variables and timer
                     number_of_iterations = 0;
                     time_out = time_out_successive_turns;

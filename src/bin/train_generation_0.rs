@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use anyhow::Result;
 use cg_ultimate_tic_tac_toe::{
-    ml_linfa::{run_training, ChannelLabelSink, MCTSGenV00, PgLabelWriter},
     UltTTTMCTSConfig,
+    ml_linfa::{ChannelLabelSink, MCTSGenV00, MCTSGenV00Tree, PgLabelWriter, run_training},
 };
 use crossbeam::channel;
-use my_lib::my_mcts::{NoHeuristic, PlainMCTS};
+use my_lib::my_mcts::{NoHeuristic, PlainMCTS, PlainTree};
 use my_lib::my_optimizer::{FileLogConfig, LogFormat, TracingConfig};
 use tokio::sync::mpsc;
-use tracing::{info, span, Level};
+use tracing::{Level, info, span};
 
 #[tokio::main]
 async fn main() -> Result<()> {
@@ -48,7 +48,8 @@ async fn main() -> Result<()> {
     // prepare MCTS for training
     let mcts_config = UltTTTMCTSConfig::config_gen_v00();
     let expected_num_nodes = 500_000;
-    let mcts: MCTSGenV00 = PlainMCTS::new(mcts_config, NoHeuristic {}, expected_num_nodes);
+    let mcts_algo: MCTSGenV00 = PlainMCTS::new(mcts_config, NoHeuristic {});
+    let mcts_tree: MCTSGenV00Tree = PlainTree::new(expected_num_nodes);
 
     // prepare training parameters
     let turn_duration = Duration::from_millis(5_000);
@@ -57,8 +58,9 @@ async fn main() -> Result<()> {
     let min_visits = 20;
     let label_sink = ChannelLabelSink::new(sync_tx.clone());
     run_training(
-        mcts.clone(),
-        mcts,
+        mcts_algo,
+        mcts_tree.clone(),
+        mcts_tree,
         turn_duration,
         generation,
         min_visits,

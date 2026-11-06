@@ -1,8 +1,8 @@
 [package]
 name = "cg_ultimate_tic_tac_toe"
 version = "0.2.1"
-edition = "2021"
-rust-version = "1.70"
+edition = "2024"
+rust-version = "1.90"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 

@@ -3,9 +3,6 @@
 pub mod config;
 pub use config::*;
 
-pub mod caching;
-pub use caching::*;
-
 pub mod heuristic;
 pub use heuristic::*;
 
@@ -13,12 +10,8 @@ pub mod utilities;
 
 pub mod ml_linfa;
 
-mod old_heuristic;
-
 use my_lib::my_map_3x3::*;
-use my_lib::my_mcts::{
-    GamePlayer, HeuristicProgressiveWidening, MCTSGame, NoGameCache, ProgressiveWidening,
-};
+use my_lib::my_mcts::{GamePlayer, HeuristicProgressiveWidening, MCTSGame, WinDrawLoss};
 use my_lib::my_tic_tac_toe::*;
 
 use std::cmp::Ordering;
@@ -94,7 +87,7 @@ pub struct UltTTT {
     status_map: TicTacToeGameData,
     next_action_constraint: NextActionConstraint,
     current_player: TicTacToeStatus,
-    last_player: TicTacToeStatus,
+    previous_player: TicTacToeStatus,
 }
 
 impl UltTTT {
@@ -104,14 +97,14 @@ impl UltTTT {
             status_map: TicTacToeGameData::new(),
             next_action_constraint: NextActionConstraint::Init,
             current_player: TicTacToeStatus::First,
-            last_player: TicTacToeStatus::First,
+            previous_player: TicTacToeStatus::First,
         }
     }
     pub fn set_current_player(&mut self, player: TicTacToeStatus) {
         self.current_player = player;
     }
     pub fn next_player(&mut self) {
-        self.last_player = self.current_player;
+        self.previous_player = self.current_player;
         self.current_player = self.current_player.next();
     }
     fn get_cell_value(&self, cell: UltTTTMove) -> TicTacToeStatus {
@@ -153,8 +146,7 @@ impl Display for UltTTT {
     }
 }
 
-pub type HPWDefaultTTTWithGameCache = ProgressiveWidening<UltTTTMCTSGame, UltTTTMCTSConfig>;
-pub type HPWDefaultTTTNoGameCache =
+pub type HPWDefaultTTT =
     HeuristicProgressiveWidening<UltTTTMCTSGame, UltTTTHeuristic, UltTTTMCTSConfig>;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -164,7 +156,7 @@ impl MCTSGame for UltTTTMCTSGame {
     type State = UltTTT;
     type Move = UltTTTMove;
     type Player = TicTacToeStatus;
-    type Cache = NoGameCache<UltTTT, UltTTTMove>;
+    type Outcome = WinDrawLoss;
 
     fn available_moves<'a>(state: &'a Self::State) -> Box<dyn Iterator<Item = Self::Move> + 'a> {
         match state.next_action_constraint {
@@ -201,11 +193,7 @@ impl MCTSGame for UltTTTMCTSGame {
         }
     }
 
-    fn apply_move(
-        state: &Self::State,
-        mv: &Self::Move,
-        _game_cache: &mut Self::Cache,
-    ) -> Self::State {
+    fn apply_move(state: &Self::State, mv: &Self::Move) -> Self::State {
         let mut new_state = *state;
         // apply the move for current player
         new_state
@@ -233,7 +221,7 @@ impl MCTSGame for UltTTTMCTSGame {
         new_state
     }
 
-    fn evaluate(state: &Self::State, _game_cache: &mut Self::Cache) -> Option<f32> {
+    fn evaluate(state: &Self::State) -> Option<Self::Outcome> {
         let mut status = state.status_map.get_status();
         if status == TicTacToeStatus::Tie {
             // game finished without direct winner
@@ -251,8 +239,8 @@ impl MCTSGame for UltTTTMCTSGame {
     fn current_player(state: &Self::State) -> TicTacToeStatus {
         state.current_player
     }
-    fn last_player(state: &Self::State) -> Self::Player {
-        state.last_player
+    fn previous_player(state: &Self::State) -> Self::Player {
+        state.previous_player
     }
     fn perspective_player() -> Self::Player {
         TicTacToeStatus::First

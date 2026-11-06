@@ -1,7 +1,7 @@
 // very simple tool to search clamp entries in log
 
 use chrono::NaiveDate;
-use my_lib::my_optimizer::trace_analysis::{read_logs_from_dir, DefaultLogEntry, LogEntryParser};
+use my_lib::my_optimizer::trace_analysis::{DefaultLogEntry, LogEntryParser, read_logs_from_dir};
 use serde::Deserialize;
 use std::collections::HashMap;
 
@@ -95,13 +95,13 @@ where
 {
     let mut stats: HashMap<String, ClampStats> = HashMap::new();
     for entry in log_entries {
-        if let Some(clamp_entry) = entry.get_fields() {
-            if clamp_entry.message.contains("clamped") {
-                stats
-                    .entry(clamp_entry.name.to_owned())
-                    .or_default()
-                    .record(clamp_entry.delta_clamp);
-            }
+        if let Some(clamp_entry) = entry.get_fields()
+            && clamp_entry.message.contains("clamped")
+        {
+            stats
+                .entry(clamp_entry.name.to_owned())
+                .or_default()
+                .record(clamp_entry.delta_clamp);
         }
     }
     Ok(stats)

@@ -1,10 +1,8 @@
 // extract labels from MCTS tree
 
-use super::{hash_features, FeatureExtraction};
+use super::{FeatureExtraction, hash_features};
 use anyhow::{Context, Result};
-use my_lib::my_mcts::{
-    DfsWalker, Heuristic, MCTSAlgo, MCTSGame, MCTSNode, MCTSTree, NoTranspositionTable,
-};
+use my_lib::my_mcts::{BfsWalker, Heuristic, MCTSAlgo, MCTSGame, MCTSTree};
 use serde::Serialize;
 use std::hash::Hash;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,7 +25,6 @@ pub trait LabelSink: Clone + Send + Sync {
 // defined generic over all MCTS trait configurations
 pub fn collect_labels<G, H, A, T, S>(
     tree: &T,
-    start: A::NodeID,
     generation: u32,
     min_visits: usize,
     is_final_tree: bool,
@@ -37,39 +34,39 @@ where
     G: MCTSGame,
     G::State: FeatureExtraction,
     H: Heuristic<G>,
-    A: MCTSAlgo<G, H, Tree = T, TranspositionTable = NoTranspositionTable>,
-    A::NodeID: Hash,
+    A: MCTSAlgo<G, H>,
+    T::NodeID: Hash,
     T: MCTSTree<G, H, A>,
     S: LabelSink,
 {
     let walker = if let Some(root_id) = tree.root_id() {
         let skip = if is_final_tree { vec![] } else { vec![root_id] };
-        DfsWalker::<G, H, A>::new(start, skip)
+        BfsWalker::<G, H, A, T>::new(tree, skip, usize::MAX)
     } else {
         // uninitialized tree
         return Ok(());
     };
 
     let error_counter = AtomicUsize::new(0);
-    for node_id in walker.into_iter(tree) {
-        let node = tree.get_node(node_id);
-        let visits = node.get_visits();
+    for path_node in walker.into_iter(tree) {
+        let visits = tree.get_target_visits(path_node);
         if visits >= min_visits {
-            let features = node.get_state().extract_features();
+            let features = tree
+                .get_node_state(tree.target(path_node))
+                .extract_features();
             let hash = hash_features(&features);
-            let generation =
-                i64::try_from(generation).context("generation value too large for i64")?;
+            let generation = generation as i64;
             let visits = i64::try_from(visits).context("visits too large")?;
             let labeled_example = LabeledExample {
                 hash,
                 generation,
                 visits,
-                score: node.get_accumulated_value() as f64,
+                score: tree.get_target_accumulated_value(path_node) as f64,
                 features,
             };
             if let Err(e) = sink.insert(labeled_example) {
                 let count = error_counter.fetch_add(1, Ordering::Relaxed);
-                if count % 100 == 0 {
+                if count.is_multiple_of(100) {
                     tracing::warn!("Label send failed ({} total so far): {e}", count + 1);
                 }
             }

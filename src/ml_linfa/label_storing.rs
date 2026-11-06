@@ -100,18 +100,16 @@ impl PgLabelWriter {
                                     e.score += label.score;
                                 })
                                 .or_insert(label);
-                            if self.buffer.len() >= self.buffer_size {
-                                if let Err(e) = self.flush_buffer().await {
+                            if self.buffer.len() >= self.buffer_size &&
+                                let Err(e) = self.flush_buffer().await {
                                     tracing::error!("Failed to flush buffer to db: {:?}", e);
-                                }
                             }
                         },
                         None => {
                             // sender was closed → save last batch
-                            if !self.buffer.is_empty() {
-                                if let Err(e) = self.flush_buffer().await {
+                            if !self.buffer.is_empty() &&
+                                let Err(e) = self.flush_buffer().await {
                                     tracing::error!("Failed to flush buffer to db: {:?}", e);
-                                }
                             }
                             break;
                         }
@@ -119,10 +117,9 @@ impl PgLabelWriter {
                 }
 
                 _ = flush_timer.tick() => {
-                    if !self.buffer.is_empty() {
-                        if let Err(e) = self.flush_buffer().await {
+                    if !self.buffer.is_empty() &&
+                        let Err(e) = self.flush_buffer().await {
                             tracing::error!("Failed to flush buffer to db: {:?}", e);
-                        }
                     }
                 }
             }

@@ -3,10 +3,10 @@
 use cg_ultimate_tic_tac_toe::{config::*, utilities::*};
 use chrono::NaiveDate;
 use my_lib::my_optimizer::{
-    analyze_evo_log_entries, read_logs_from_dir, DefaultLogEntry, EvoFields, EvoSpan,
-    FileLogConfig, LogFormat, MutationStats, ObjectiveFunction, TracingConfig,
+    DefaultLogEntry, EvoFields, EvoSpan, FileLogConfig, LogFormat, MutationStats,
+    ObjectiveFunction, TracingConfig, analyze_evo_log_entries, read_logs_from_dir,
 };
-use tracing::{info, span, Level};
+use tracing::{Level, info, span};
 
 fn main() {
     if let Err(err) = run() {

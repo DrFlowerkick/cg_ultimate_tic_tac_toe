@@ -1,22 +1,24 @@
 // utilities for optimization
 
 use super::{
-    HPWDefaultTTTNoGameCache, TicTacToeStatus, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig,
+    HPWDefaultTTT, TicTacToeStatus, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig,
     UltTTTMCTSConfig, UltTTTMCTSGame,
 };
 use anyhow::Context;
 use my_lib::my_mcts::{
-    BaseConfig, BaseHeuristicConfig, CachedUTC, DynamicC, DynamicCWithExplorationBoost,
-    HeuristicCutoff, MCTSAlgo, MCTSConfig, MCTSGame, PlainMCTS, PlainTTHashMap,
+    BaseConfig, BaseHeuristicConfig, DynamicC, DynamicCWithExplorationBoost, GameOutcome,
+    HeuristicCutoff, HybridWithScoreCache, MCTSAlgo, MCTSConfig, MCTSGame, MostVisited,
+    MostVisitedAndMaxMean, NoSolver, NoTranspositionTable, NodeOnly, PlainMCTS, PlainTTHashMap,
+    PlainTree, SolverBounds,
 };
 use my_lib::my_optimizer::{
-    increment_progress_counter_by, update_progress, LogFormat, ObjectiveFunction, ParamBound,
-    ParamDescriptor,
+    LogFormat, ObjectiveFunction, ParamBound, ParamDescriptor, increment_progress_counter_by,
+    update_progress,
 };
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
-use tracing::{span, Level};
+use tracing::{Level, span};
 use uuid::Uuid;
 
 const TIME_OUT_TREE_BUILD_UP: Duration = Duration::from_millis(2500);
@@ -98,22 +100,31 @@ pub type UltTTTMCTSFirst = PlainMCTS<
     UltTTTMCTSGame,
     UltTTTHeuristic,
     UltTTTMCTSConfig,
-    CachedUTC,
-    PlainTTHashMap<UltTTT>,
     DynamicCWithExplorationBoost,
-    HPWDefaultTTTNoGameCache,
+    HPWDefaultTTT,
     HeuristicCutoff,
+    MostVisitedAndMaxMean,
+    SolverBounds<UltTTTMCTSGame>,
+>;
+pub type UltTTTMCTSTreeFirst = PlainTree<
+    UltTTTMCTSGame,
+    UltTTTHeuristic,
+    UltTTTMCTSFirst,
+    HybridWithScoreCache,
+    PlainTTHashMap<UltTTT>,
 >;
 pub type UltTTTMCTSSecond = PlainMCTS<
     UltTTTMCTSGame,
     UltTTTHeuristic,
     UltTTTMCTSConfig,
-    CachedUTC,
-    PlainTTHashMap<UltTTT>,
     DynamicC,
-    HPWDefaultTTTNoGameCache,
+    HPWDefaultTTT,
     HeuristicCutoff,
+    MostVisited,
+    NoSolver,
 >;
+pub type UltTTTMCTSTreeSecond =
+    PlainTree<UltTTTMCTSGame, UltTTTHeuristic, UltTTTMCTSSecond, NodeOnly, NoTranspositionTable>;
 
 // structure of run_match() tries to represent timing on codingame, which was measured with debug messages
 // 1.) first turn: long time out
@@ -125,7 +136,7 @@ pub type UltTTTMCTSSecond = PlainMCTS<
 pub fn run_match(
     config: Config,
     heuristic_is_start_player: bool,
-) -> (f64, UltTTTMCTSFirst, UltTTTMCTSSecond) {
+) -> (f64, UltTTTMCTSTreeFirst, UltTTTMCTSTreeSecond) {
     // Initial config without exploration_boost
     let mut initial_config = config.mcts.clone();
     initial_config.base_config.exploration_boost = [
@@ -134,18 +145,18 @@ pub fn run_match(
     ]
     .into();
 
-    let mut first_mcts_ult_ttt: UltTTTMCTSFirst =
-        PlainMCTS::new(initial_config, config.heuristic, EXPECTED_NUM_NODES);
+    let mut first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(initial_config, config.heuristic);
+    let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
     let mut first_ult_ttt_game_data = UltTTT::new();
-    first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data);
+    first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt_tree, 2);
     let mut first_time_out = TIME_OUT_FIRST_TURN;
-    let mut second_mcts_ult_ttt: UltTTTMCTSSecond = PlainMCTS::new(
+    let second_mcts_ult_ttt: UltTTTMCTSSecond = PlainMCTS::new(
         UltTTTMCTSConfig::new_optimized(),
         UltTTTHeuristicConfig::new_optimized(),
-        EXPECTED_NUM_NODES,
     );
+    let mut second_mcts_ult_ttt_tree: UltTTTMCTSTreeSecond = PlainTree::new(EXPECTED_NUM_NODES);
     let mut second_ult_ttt_game_data = UltTTT::new();
-    second_mcts_ult_ttt.set_root(&second_ult_ttt_game_data);
+    second_mcts_ult_ttt.set_root(&second_ult_ttt_game_data, &mut second_mcts_ult_ttt_tree, 2);
     let mut second_time_out = TIME_OUT_FIRST_TURN;
 
     // player first is always heuristic player, but only every second game start player
@@ -161,7 +172,8 @@ pub fn run_match(
     // first first
     let start = Instant::now();
     while start.elapsed() < TIME_OUT_TREE_BUILD_UP {
-        first_mcts_ult_ttt.iterate();
+        // ToDo: check if solved!
+        first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree);
     }
     // apply exploration boost to config of first
     first_mcts_ult_ttt.mcts_config.base_config.exploration_boost =
@@ -169,16 +181,20 @@ pub fn run_match(
     // second second
     let start = Instant::now();
     while start.elapsed() < TIME_OUT_TREE_BUILD_UP {
-        second_mcts_ult_ttt.iterate();
+        second_mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree);
     }
 
     let mut turn_counter = 0;
-    while UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt.game_cache)
-        .is_none()
-    {
+    while UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).is_none() {
         if first {
             // iterate first tree from first perspective
-            if turn_counter > 0 && !first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data) {
+            if turn_counter > 0
+                && !first_mcts_ult_ttt.set_root(
+                    &first_ult_ttt_game_data,
+                    &mut first_mcts_ult_ttt_tree,
+                    2,
+                )
+            {
                 tracing::debug!(
                     heuristic_is_start_player,
                     turn_counter,
@@ -187,37 +203,36 @@ pub fn run_match(
             }
             let start = Instant::now();
             while start.elapsed() < first_time_out {
-                first_mcts_ult_ttt.iterate();
+                first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree);
             }
             first_time_out = TIME_OUT_ME_PERSPECTIVE;
-            let selected_move = *first_mcts_ult_ttt.select_move();
-            first_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &first_ult_ttt_game_data,
-                &selected_move,
-                &mut first_mcts_ult_ttt.game_cache,
-            );
-            second_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &second_ult_ttt_game_data,
-                &selected_move,
-                &mut second_mcts_ult_ttt.game_cache,
-            );
-            if UltTTTMCTSGame::evaluate(
-                &first_ult_ttt_game_data,
-                &mut first_mcts_ult_ttt.game_cache,
-            )
-            .is_none()
-            {
+            let selected_move = *first_mcts_ult_ttt.select_move(&mut first_mcts_ult_ttt_tree);
+            first_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, &selected_move);
+            second_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&second_ult_ttt_game_data, &selected_move);
+            if UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).is_none() {
                 // if not terminal, iterate first tree from second perspective
-                first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data);
+                first_mcts_ult_ttt.set_root(
+                    &first_ult_ttt_game_data,
+                    &mut first_mcts_ult_ttt_tree,
+                    2,
+                );
                 let start = Instant::now();
                 while start.elapsed() < TIME_OUT_OPP_PERSPECTIVE {
-                    first_mcts_ult_ttt.iterate();
+                    first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree);
                 }
             }
             first = false;
         } else {
             // iterate second tree from second perspective
-            if turn_counter > 0 && !second_mcts_ult_ttt.set_root(&second_ult_ttt_game_data) {
+            if turn_counter > 0
+                && !second_mcts_ult_ttt.set_root(
+                    &second_ult_ttt_game_data,
+                    &mut second_mcts_ult_ttt_tree,
+                    2,
+                )
+            {
                 tracing::debug!(
                     heuristic_is_start_player,
                     turn_counter,
@@ -226,31 +241,24 @@ pub fn run_match(
             }
             let start = Instant::now();
             while start.elapsed() < second_time_out {
-                second_mcts_ult_ttt.iterate();
+                second_mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree);
             }
             second_time_out = TIME_OUT_ME_PERSPECTIVE;
-            let selected_move = *second_mcts_ult_ttt.select_move();
-            second_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &second_ult_ttt_game_data,
-                &selected_move,
-                &mut second_mcts_ult_ttt.game_cache,
-            );
-            first_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &first_ult_ttt_game_data,
-                &selected_move,
-                &mut first_mcts_ult_ttt.game_cache,
-            );
-            if UltTTTMCTSGame::evaluate(
-                &first_ult_ttt_game_data,
-                &mut first_mcts_ult_ttt.game_cache,
-            )
-            .is_none()
-            {
+            let selected_move = *second_mcts_ult_ttt.select_move(&mut second_mcts_ult_ttt_tree);
+            second_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&second_ult_ttt_game_data, &selected_move);
+            first_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, &selected_move);
+            if UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).is_none() {
                 // if not terminal, iterate second tree from first perspective
                 let start = Instant::now();
-                second_mcts_ult_ttt.set_root(&second_ult_ttt_game_data);
+                second_mcts_ult_ttt.set_root(
+                    &second_ult_ttt_game_data,
+                    &mut second_mcts_ult_ttt_tree,
+                    2,
+                );
                 while start.elapsed() < TIME_OUT_OPP_PERSPECTIVE {
-                    second_mcts_ult_ttt.iterate();
+                    second_mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree);
                 }
             }
             first = true;
@@ -258,10 +266,11 @@ pub fn run_match(
         turn_counter += 1;
     }
     (
-        UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt.game_cache)
+        UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data)
+            .map(|o| o.to_score())
             .unwrap() as f64,
-        first_mcts_ult_ttt,
-        second_mcts_ult_ttt,
+        first_mcts_ult_ttt_tree,
+        second_mcts_ult_ttt_tree,
     )
 }
 
@@ -480,7 +489,7 @@ impl Config {
         let upper_bounds: Vec<f64> = Config::upper_bounds().into();
         lower_bounds
             .into_iter()
-            .zip(upper_bounds.into_iter())
+            .zip(upper_bounds)
             .zip(Config::parameter_names().iter())
             .map(|((min, max), name)| match name.as_str() {
                 "control_local_steepness" | "control_global_steepness" | "threat_steepness" => {

@@ -1,47 +1,53 @@
 // setting up matches to collect learning data for linfa
 
-use super::{collect_labels, LabelSink};
+use super::{LabelSink, collect_labels};
 use crate::{UltTTT, UltTTTMCTSConfig, UltTTTMCTSGame};
 use anyhow::Result;
 use my_lib::my_mcts::{
-    ExpansionPolicy, Heuristic, MCTSAlgo, MCTSGame, NoTranspositionTable, PlainMCTS, PruneToRoot,
-    SimulationPolicy, UCTPolicy, UTCCache,
+    ExpansionPolicy, GameOutcome, Heuristic, MCTSAlgo, MCTSGame, PlainMCTS, PlainTree, PruneToRoot,
+    SelectMovePolicy, SimulationPolicy, SolverPolicy, TranspositionTable, UCTPolicy,
+    UCTStatsPolicy,
 };
 use my_lib::my_optimizer::SharedError;
 use rayon::prelude::*;
 use std::sync::{
-    atomic::{AtomicUsize, Ordering},
     Arc,
+    atomic::{AtomicUsize, Ordering},
 };
 use std::time::{Duration, Instant};
-use tracing::{info, span, Level};
+use tracing::{Level, info, span};
 use uuid::Uuid;
 
-// NoTranspositionTable is required, because during training nodes before root will be pruned,
-// which conflicts with usage of a transposition table of PlainTree
-pub type UltMCTSTraining<H, UC, UP, EP, SP> =
-    PlainMCTS<UltTTTMCTSGame, H, UltTTTMCTSConfig, UC, NoTranspositionTable, UP, EP, SP>;
+pub type UltMCTSTraining<H, UP, EP, SP, MP, SO> =
+    PlainMCTS<UltTTTMCTSGame, H, UltTTTMCTSConfig, UP, EP, SP, MP, SO>;
+pub type UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT> =
+    PlainTree<UltTTTMCTSGame, H, UltMCTSTraining<H, UP, EP, SP, MP, SO>, USP, TT>;
 
-type MatchResult<H, UC, UP, EP, SP> = (
+type MatchResult<H, UP, EP, SP, MP, SO, USP, TT> = (
     f64,
-    UltMCTSTraining<H, UC, UP, EP, SP>,
-    UltMCTSTraining<H, UC, UP, EP, SP>,
+    UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT>,
+    UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT>,
 );
 
-pub fn run_training_match<H, UC, UP, EP, SP, S>(
-    mut first_mcts_ult_ttt: UltMCTSTraining<H, UC, UP, EP, SP>,
-    mut second_mcts_ult_ttt: UltMCTSTraining<H, UC, UP, EP, SP>,
+#[allow(clippy::type_complexity)]
+pub fn run_training_match<H, UP, EP, SP, MP, SO, USP, TT, S>(
+    mcts_ult_ttt: UltMCTSTraining<H, UP, EP, SP, MP, SO>,
+    mut first_mcts_ult_ttt_tree: UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT>,
+    mut second_mcts_ult_ttt_tree: UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT>,
     turn_duration: Duration,
     generation: u32,
     min_visits: usize,
     label_sink: S,
-) -> Result<MatchResult<H, UC, UP, EP, SP>>
+) -> Result<MatchResult<H, UP, EP, SP, MP, SO, USP, TT>>
 where
     H: Heuristic<UltTTTMCTSGame>,
-    UC: UTCCache<UltTTTMCTSGame, UP, UltTTTMCTSConfig>,
     UP: UCTPolicy<UltTTTMCTSGame, UltTTTMCTSConfig>,
     EP: ExpansionPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
     SP: SimulationPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
+    MP: SelectMovePolicy<UltTTTMCTSGame>,
+    SO: SolverPolicy<UltTTTMCTSGame>,
+    USP: UCTStatsPolicy<UltTTTMCTSGame, H, UltMCTSTraining<H, UP, EP, SP, MP, SO>>,
+    TT: TranspositionTable<UltTTT, usize>,
     S: LabelSink,
 {
     let mut first_ult_ttt_game_data = UltTTT::new();
@@ -51,13 +57,12 @@ where
     let mut first = true;
 
     let mut turn_counter = 0;
-    while UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt.game_cache)
-        .is_none()
-    {
+    while UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).is_none() {
         turn_counter += 1;
         if first {
             // iterate first tree from first perspective
-            let reset_tree = first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data);
+            let reset_tree =
+                mcts_ult_ttt.set_root(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt_tree, 2);
             if !reset_tree && turn_counter > 1 {
                 tracing::debug!(
                     turn_counter,
@@ -71,37 +76,31 @@ where
                     "Collecting labels of first up until new root."
                 );
                 collect_labels(
-                    &first_mcts_ult_ttt.tree,
-                    0,
+                    &first_mcts_ult_ttt_tree,
                     generation,
                     min_visits,
                     false,
                     label_sink.clone(),
                 )?;
-                first_mcts_ult_ttt.tree.prune_to_root();
+                first_mcts_ult_ttt_tree.prune_to_root();
             }
 
             tracing::debug!(turn_counter, "Starting iteration of first.");
             let start = Instant::now();
             while start.elapsed() < turn_duration {
-                first_mcts_ult_ttt.iterate();
+                mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree);
             }
-            let selected_move = *first_mcts_ult_ttt.select_move();
-            first_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &first_ult_ttt_game_data,
-                &selected_move,
-                &mut first_mcts_ult_ttt.game_cache,
-            );
-            second_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &second_ult_ttt_game_data,
-                &selected_move,
-                &mut second_mcts_ult_ttt.game_cache,
-            );
+            let selected_move = mcts_ult_ttt.select_move(&mut first_mcts_ult_ttt_tree);
+            first_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, selected_move);
+            second_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&second_ult_ttt_game_data, selected_move);
             tracing::debug!(turn_counter, "Collecting labels iteration of first.");
             first = false;
         } else {
             // iterate second tree from second perspective
-            let reset_tree = second_mcts_ult_ttt.set_root(&second_ult_ttt_game_data);
+            let reset_tree =
+                mcts_ult_ttt.set_root(&second_ult_ttt_game_data, &mut second_mcts_ult_ttt_tree, 2);
             if !reset_tree && turn_counter > 2 {
                 tracing::debug!(turn_counter, "Reset tree root of second.");
             }
@@ -112,46 +111,42 @@ where
                     "Collecting labels of second up until new root."
                 );
                 collect_labels(
-                    &second_mcts_ult_ttt.tree,
-                    0,
+                    &second_mcts_ult_ttt_tree,
                     generation,
                     min_visits,
                     false,
                     label_sink.clone(),
                 )?;
-                second_mcts_ult_ttt.tree.prune_to_root();
+                second_mcts_ult_ttt_tree.prune_to_root();
             }
 
             tracing::debug!(turn_counter, "Starting iteration of second.");
             let start = Instant::now();
             while start.elapsed() < turn_duration {
-                second_mcts_ult_ttt.iterate();
+                mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree);
             }
-            let selected_move = *second_mcts_ult_ttt.select_move();
-            second_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &second_ult_ttt_game_data,
-                &selected_move,
-                &mut second_mcts_ult_ttt.game_cache,
-            );
-            first_ult_ttt_game_data = UltTTTMCTSGame::apply_move(
-                &first_ult_ttt_game_data,
-                &selected_move,
-                &mut first_mcts_ult_ttt.game_cache,
-            );
+            let selected_move = mcts_ult_ttt.select_move(&mut second_mcts_ult_ttt_tree);
+            second_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&second_ult_ttt_game_data, selected_move);
+            first_ult_ttt_game_data =
+                UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, selected_move);
             first = true;
         }
     }
     Ok((
-        UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt.game_cache)
+        UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data)
+            .map(|o| o.to_score())
             .unwrap() as f64,
-        first_mcts_ult_ttt,
-        second_mcts_ult_ttt,
+        first_mcts_ult_ttt_tree,
+        second_mcts_ult_ttt_tree,
     ))
 }
 
-pub fn run_training<H, UC, UP, EP, SP, S>(
-    first_mcts_ult_ttt: UltMCTSTraining<H, UC, UP, EP, SP>,
-    second_mcts_ult_ttt: UltMCTSTraining<H, UC, UP, EP, SP>,
+#[allow(clippy::too_many_arguments)]
+pub fn run_training<H, UP, EP, SP, MP, SO, USP, TT, S>(
+    mcts_ult_ttt: UltMCTSTraining<H, UP, EP, SP, MP, SO>,
+    first_mcts_ult_ttt_tree: UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT>,
+    second_mcts_ult_ttt_tree: UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT>,
     turn_duration: Duration,
     generation: u32,
     min_visits: usize,
@@ -160,10 +155,13 @@ pub fn run_training<H, UC, UP, EP, SP, S>(
 ) -> Result<()>
 where
     H: Heuristic<UltTTTMCTSGame>,
-    UC: UTCCache<UltTTTMCTSGame, UP, UltTTTMCTSConfig>,
     UP: UCTPolicy<UltTTTMCTSGame, UltTTTMCTSConfig>,
     EP: ExpansionPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
     SP: SimulationPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
+    MP: SelectMovePolicy<UltTTTMCTSGame>,
+    SO: SolverPolicy<UltTTTMCTSGame>,
+    USP: UCTStatsPolicy<UltTTTMCTSGame, H, UltMCTSTraining<H, UP, EP, SP, MP, SO>>,
+    TT: TranspositionTable<UltTTT, usize>,
     S: LabelSink,
 {
     let match_counter = Arc::new(AtomicUsize::new(1));
@@ -182,8 +180,9 @@ where
             match_number, num_matches,
         );
         let (_, first, second) = match run_training_match(
-            first_mcts_ult_ttt.clone(),
-            second_mcts_ult_ttt.clone(),
+            mcts_ult_ttt.clone(),
+            first_mcts_ult_ttt_tree.clone(),
+            second_mcts_ult_ttt_tree.clone(),
             turn_duration,
             generation,
             min_visits,
@@ -200,14 +199,7 @@ where
             "Collecting final labels of first tree of match {}",
             match_number
         );
-        if let Err(e) = collect_labels(
-            &first.tree,
-            0,
-            generation,
-            min_visits,
-            true,
-            label_sink.clone(),
-        ) {
+        if let Err(e) = collect_labels(&first, generation, min_visits, true, label_sink.clone()) {
             tracing::error!(error = %e, "Failed to log selected parent");
             shared_error.set_if_empty(e);
             return;
@@ -216,14 +208,7 @@ where
             "Collecting final labels of second tree of match {}",
             match_number
         );
-        if let Err(e) = collect_labels(
-            &second.tree,
-            0,
-            generation,
-            min_visits,
-            true,
-            label_sink.clone(),
-        ) {
+        if let Err(e) = collect_labels(&second, generation, min_visits, true, label_sink.clone()) {
             tracing::error!(error = %e, "Failed to log selected parent");
             shared_error.set_if_empty(e);
             return;

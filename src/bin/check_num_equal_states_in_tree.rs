@@ -2,7 +2,7 @@
 // With this tool we analyze the final game tree of a match of UltTTT for the number of equal states, which could have been cached.
 
 use cg_ultimate_tic_tac_toe::{config::*, utilities::*};
-use my_lib::my_mcts::{MCTSNode, MCTSTree};
+use my_lib::my_mcts::{BfsWalker, MCTSTree};
 use std::collections::{HashMap, HashSet};
 
 fn main() {
@@ -31,7 +31,7 @@ fn run() -> anyhow::Result<()> {
         let mut unique_nodes: HashSet<_> = HashSet::new();
         let mut duplicate_nodes: HashSet<_> = HashSet::new();
         for &node_index in nodes {
-            let state = first.tree.get_node(node_index).get_state();
+            let state = first.get_node_state(node_index);
             if !unique_nodes.insert(state) {
                 duplicate_nodes.insert(state);
             }
@@ -48,16 +48,19 @@ fn run() -> anyhow::Result<()> {
     }
 
     println!("Collecting unique states of first player...");
-    let unique_states: HashSet<_> = first.tree.nodes.iter().map(|node| node.state).collect();
+    let unique_states: HashSet<_> = BfsWalker::new(&first, None, usize::MAX)
+        .into_iter(&first)
+        .map(|pn| first.get_node_state(first.target(pn)))
+        .collect();
     println!(
         "First player: {} unique states in tree with tree size of {}",
         unique_states.len(),
-        first.tree.nodes.len()
+        first.get_tree_size()
     );
     println!(
         "Cross-check of duplicates: {}, Delta num nodes and unique states: {}",
         cross_check,
-        first.tree.nodes.len() - unique_states.len()
+        first.get_tree_size() - unique_states.len()
     );
 
     println!("Collecting nodes of same tree level of second...");
@@ -70,7 +73,7 @@ fn run() -> anyhow::Result<()> {
         let mut unique_nodes: HashSet<_> = HashSet::new();
         let mut duplicate_nodes: HashSet<_> = HashSet::new();
         for &node_index in nodes {
-            let state = first.tree.get_node(node_index).get_state();
+            let state = first.get_node_state(node_index);
             if !unique_nodes.insert(state) {
                 duplicate_nodes.insert(state);
             }
@@ -86,18 +89,21 @@ fn run() -> anyhow::Result<()> {
     }
 
     println!("Collecting unique states of second player...");
-    let unique_states: HashSet<_> = second.tree.nodes.iter().map(|node| node.state).collect();
+    let unique_states: HashSet<_> = BfsWalker::new(&second, None, usize::MAX)
+        .into_iter(&second)
+        .map(|pn| second.get_node_state(second.target(pn)))
+        .collect();
     println!(
         "Second player: {} unique states in tree with tree size of {}",
         unique_states.len(),
-        second.tree.nodes.len()
+        second.get_tree_size()
     );
 
     Ok(())
 }
 
 fn collect_nodes_of_same_tree_level_first(
-    mcts: &UltTTTMCTSFirst,
+    mcts_tree: &UltTTTMCTSTreeFirst,
     index: usize,
     level: usize,
     nodes_of_same_tree_level: &mut HashMap<usize, Vec<usize>>,
@@ -107,13 +113,18 @@ fn collect_nodes_of_same_tree_level_first(
     } else {
         nodes_of_same_tree_level.insert(level, vec![index]);
     }
-    for (child, _) in mcts.tree.get_children(index) {
-        collect_nodes_of_same_tree_level_first(mcts, *child, level + 1, nodes_of_same_tree_level);
+    for pn in mcts_tree.get_children_path_nodes(index) {
+        collect_nodes_of_same_tree_level_first(
+            mcts_tree,
+            mcts_tree.target(pn),
+            level + 1,
+            nodes_of_same_tree_level,
+        );
     }
 }
 
 fn collect_nodes_of_same_tree_level_second(
-    mcts: &UltTTTMCTSSecond,
+    mcts_tree: &UltTTTMCTSTreeSecond,
     index: usize,
     level: usize,
     nodes_of_same_tree_level: &mut HashMap<usize, Vec<usize>>,
@@ -123,7 +134,12 @@ fn collect_nodes_of_same_tree_level_second(
     } else {
         nodes_of_same_tree_level.insert(level, vec![index]);
     }
-    for (child, _) in mcts.tree.get_children(index) {
-        collect_nodes_of_same_tree_level_second(mcts, *child, level + 1, nodes_of_same_tree_level);
+    for pn in mcts_tree.get_children_path_nodes(index) {
+        collect_nodes_of_same_tree_level_second(
+            mcts_tree,
+            mcts_tree.target(pn),
+            level + 1,
+            nodes_of_same_tree_level,
+        );
     }
 }

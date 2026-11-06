@@ -1,9 +1,9 @@
 // heuristic of UltTTT
 
-use super::{NextActionConstraint, UltTTT, UltTTTHeuristicConfig, UltTTTMCTSGame, UltTTTMove};
+use super::{NextActionConstraint, UltTTTHeuristicConfig, UltTTTMCTSGame};
 use my_lib::{
     my_map_3x3::CellIndex3x3,
-    my_mcts::{Heuristic, HeuristicCache, MCTSGame, NoHeuristicCache},
+    my_mcts::{GameOutcome, Heuristic, MCTSGame},
     my_tic_tac_toe::TicTacToeStatus,
 };
 use std::collections::HashSet;
@@ -13,7 +13,7 @@ pub struct UltTTTHeuristic {}
 
 impl UltTTTHeuristic {
     pub fn get_constraint_factors(
-        last_player: TicTacToeStatus,
+        previous_player: TicTacToeStatus,
         first_threats_of_mini_board: &HashSet<CellIndex3x3>,
         first_meta_threats: &HashSet<CellIndex3x3>,
         second_threats_of_mini_board: &HashSet<CellIndex3x3>,
@@ -22,7 +22,7 @@ impl UltTTTHeuristic {
         constraint_factor: f32,
     ) -> Option<(f32, f32)> {
         // check direct loss -> look at threats of other player
-        if match last_player {
+        if match previous_player {
             TicTacToeStatus::First => {
                 !second_threats_of_mini_board.is_empty()
                     && second_meta_threats.contains(&mini_board_index)
@@ -37,10 +37,10 @@ impl UltTTTHeuristic {
             return None;
         }
 
-        match last_player {
+        match previous_player {
             TicTacToeStatus::First => {
                 let first_threat_overlap_ratio =
-                    UltTTTHeuristic::get_threat_overlap_ratio_for_last_player(
+                    UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         first_meta_threats,
                         second_threats_of_mini_board,
                     );
@@ -51,7 +51,7 @@ impl UltTTTHeuristic {
             }
             TicTacToeStatus::Second => {
                 let second_threat_overlap_ratio =
-                    UltTTTHeuristic::get_threat_overlap_ratio_for_last_player(
+                    UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         second_meta_threats,
                         first_threats_of_mini_board,
                     );
@@ -63,18 +63,18 @@ impl UltTTTHeuristic {
             _ => unreachable!("Player is always First or Second"),
         }
     }
-    fn get_threat_overlap_ratio_for_last_player(
-        last_player_meta_threats: &HashSet<CellIndex3x3>,
+    fn get_threat_overlap_ratio_for_previous_player(
+        previous_player_meta_threats: &HashSet<CellIndex3x3>,
         current_player_threats: &HashSet<CellIndex3x3>,
     ) -> f32 {
         if current_player_threats.is_empty() {
             // no threats for current player, so no distribution of constraint factor
             return 0.0;
         }
-        let num_last_player_back_to_threat_line = last_player_meta_threats
+        let num_previous_player_back_to_threat_line = previous_player_meta_threats
             .intersection(current_player_threats)
             .count();
-        num_last_player_back_to_threat_line as f32 / current_player_threats.len() as f32
+        num_previous_player_back_to_threat_line as f32 / current_player_threats.len() as f32
     }
     pub fn normalized_tanh(first_score: f32, second_score: f32, steepness: f32) -> f32 {
         // tanh is in range [-1.0, 1.0]
@@ -86,31 +86,21 @@ impl UltTTTHeuristic {
 }
 
 impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
-    type Cache = NoHeuristicCache<UltTTT, UltTTTMove>;
     type Config = UltTTTHeuristicConfig;
 
     fn evaluate_state(
         state: &<UltTTTMCTSGame as MCTSGame>::State,
-        game_cache: &mut <UltTTTMCTSGame as MCTSGame>::Cache,
-        heuristic_cache: &mut Self::Cache,
         perspective_player: Option<<UltTTTMCTSGame as MCTSGame>::Player>,
         heuristic_config: &Self::Config,
     ) -> f32 {
-        // If perspective_player is not last_player, we need to invert heuristic score
-        let perspective_is_last_player = match perspective_player {
-            Some(player) => player == state.last_player,
+        // If perspective_player is not previous_player, we need to invert heuristic score
+        let perspective_is_previous_player = match perspective_player {
+            Some(player) => player == state.previous_player,
             None => true,
         };
-        // return cached score if available
-        if let Some(score) = heuristic_cache.get_intermediate_score(state) {
-            return if perspective_is_last_player {
-                score
-            } else {
-                1.0 - score
-            };
-        }
-        let score = match UltTTTMCTSGame::evaluate(state, game_cache) {
-            Some(value) => value,
+
+        let score = match UltTTTMCTSGame::evaluate(state) {
+            Some(value) => value.to_score(),
             None => {
                 // ToDo: if status map contains won cells and vacant cells cannot change win status of player with
                 // most won cells, than this is a win for player of most won cells. Try to get this in heuristic.
@@ -182,7 +172,7 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
                                     NextActionConstraint::MiniBoard(next_board) => {
                                         if status_index == next_board {
                                             match UltTTTHeuristic::get_constraint_factors(
-                                                state.last_player,
+                                                state.previous_player,
                                                 &first_threats,
                                                 &first_meta_threats,
                                                 &second_threats,
@@ -195,7 +185,7 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
                                                 }
                                                 None => {
                                                     // direct loss
-                                                    return if perspective_is_last_player {
+                                                    return if perspective_is_previous_player {
                                                         heuristic_config.direct_loss_value
                                                     } else {
                                                         1.0 - heuristic_config.direct_loss_value
@@ -209,7 +199,7 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
                                     }
                                     NextActionConstraint::None => {
                                         match UltTTTHeuristic::get_constraint_factors(
-                                            state.last_player,
+                                            state.previous_player,
                                             &first_threats,
                                             &first_meta_threats,
                                             &second_threats,
@@ -222,7 +212,7 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
                                             }
                                             None => {
                                                 // direct loss
-                                                return if perspective_is_last_player {
+                                                return if perspective_is_previous_player {
                                                     heuristic_config.direct_loss_value
                                                 } else {
                                                     1.0 - heuristic_config.direct_loss_value
@@ -270,14 +260,13 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
             }
         };
         // score is calculated from perspective of first
-        // --> invert score, if last_player is second
-        let score = match state.last_player {
+        // --> invert score, if previous_player is second
+        let score = match state.previous_player {
             TicTacToeStatus::First => score,
             TicTacToeStatus::Second => 1.0 - score,
             _ => unreachable!("Player is always First or Second"),
         };
-        heuristic_cache.insert_intermediate_score(state, score);
-        if perspective_is_last_player {
+        if perspective_is_previous_player {
             score
         } else {
             1.0 - score
@@ -287,17 +276,9 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
     fn evaluate_move(
         state: &<UltTTTMCTSGame as MCTSGame>::State,
         mv: &<UltTTTMCTSGame as MCTSGame>::Move,
-        game_cache: &mut <UltTTTMCTSGame as MCTSGame>::Cache,
-        heuristic_cache: &mut Self::Cache,
         heuristic_config: &Self::Config,
     ) -> f32 {
-        let new_state = UltTTTMCTSGame::apply_move(state, mv, game_cache);
-        UltTTTHeuristic::evaluate_state(
-            &new_state,
-            game_cache,
-            heuristic_cache,
-            None,
-            heuristic_config,
-        )
+        let new_state = UltTTTMCTSGame::apply_move(state, mv);
+        UltTTTHeuristic::evaluate_state(&new_state, None, heuristic_config)
     }
 }
