@@ -4,9 +4,9 @@ use super::{LabelSink, collect_labels};
 use crate::{UltTTT, UltTTTMCTSConfig, UltTTTMCTSGame};
 use anyhow::Result;
 use my_lib::my_mcts::{
-    ExpansionPolicy, GameOutcome, Heuristic, MCTSAlgo, MCTSGame, PlainMCTS, PlainTree, PruneToRoot,
-    SelectMovePolicy, SimulationPolicy, SolverPolicy, TranspositionTable, UCTPolicy,
-    UCTStatsPolicy,
+    ExpansionPolicy, Heuristic, MCTSAlgo, MCTSGame, PlainTree, PruneToRoot, SelectMovePolicy,
+    SimulationPolicy, SimulationScore, SolverPolicy, TranspositionTable, TwoPlayer,
+    TwoPlayerPlainMCTS, TwoPlayerScore, UCTPolicy, UCTStatsPolicy,
 };
 use my_lib::my_optimizer::SharedError;
 use rayon::prelude::*;
@@ -19,7 +19,7 @@ use tracing::{Level, info, span};
 use uuid::Uuid;
 
 pub type UltMCTSTraining<H, UP, EP, SP, MP, SO> =
-    PlainMCTS<UltTTTMCTSGame, H, UltTTTMCTSConfig, UP, EP, SP, MP, SO>;
+    TwoPlayerPlainMCTS<UltTTTMCTSGame, H, UltTTTMCTSConfig, UP, EP, SP, MP, SO>;
 pub type UltMCTSTrainingTree<H, UP, EP, SP, MP, SO, USP, TT> =
     PlainTree<UltTTTMCTSGame, H, UltMCTSTraining<H, UP, EP, SP, MP, SO>, USP, TT>;
 
@@ -40,10 +40,10 @@ pub fn run_training_match<H, UP, EP, SP, MP, SO, USP, TT, S>(
     label_sink: S,
 ) -> Result<MatchResult<H, UP, EP, SP, MP, SO, USP, TT>>
 where
-    H: Heuristic<UltTTTMCTSGame>,
+    H: Heuristic<UltTTTMCTSGame, TwoPlayerScore>,
     UP: UCTPolicy<UltTTTMCTSGame, UltTTTMCTSConfig>,
-    EP: ExpansionPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
-    SP: SimulationPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
+    EP: ExpansionPolicy<UltTTTMCTSGame, TwoPlayerScore, H, UltTTTMCTSConfig>,
+    SP: SimulationPolicy<UltTTTMCTSGame, TwoPlayerScore, H, UltTTTMCTSConfig>,
     MP: SelectMovePolicy<UltTTTMCTSGame>,
     SO: SolverPolicy<UltTTTMCTSGame>,
     USP: UCTStatsPolicy<UltTTTMCTSGame, H, UltMCTSTraining<H, UP, EP, SP, MP, SO>>,
@@ -88,9 +88,9 @@ where
             tracing::debug!(turn_counter, "Starting iteration of first.");
             let start = Instant::now();
             while start.elapsed() < turn_duration {
-                mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree);
+                mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree, turn_counter);
             }
-            let selected_move = mcts_ult_ttt.select_move(&mut first_mcts_ult_ttt_tree);
+            let selected_move = mcts_ult_ttt.select_move(&mut first_mcts_ult_ttt_tree).0;
             first_ult_ttt_game_data =
                 UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, selected_move);
             second_ult_ttt_game_data =
@@ -123,9 +123,9 @@ where
             tracing::debug!(turn_counter, "Starting iteration of second.");
             let start = Instant::now();
             while start.elapsed() < turn_duration {
-                mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree);
+                mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree, turn_counter);
             }
-            let selected_move = mcts_ult_ttt.select_move(&mut second_mcts_ult_ttt_tree);
+            let selected_move = mcts_ult_ttt.select_move(&mut second_mcts_ult_ttt_tree).0;
             second_ult_ttt_game_data =
                 UltTTTMCTSGame::apply_move(&second_ult_ttt_game_data, selected_move);
             first_ult_ttt_game_data =
@@ -133,10 +133,13 @@ where
             first = true;
         }
     }
+    let score = TwoPlayerScore::from(UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).unwrap());
+    let first_score = <TwoPlayerScore as SimulationScore<UltTTTMCTSGame>>::get_player_score(
+        &score,
+        TwoPlayer::First,
+    ) as f64;
     Ok((
-        UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data)
-            .map(|o| o.to_score())
-            .unwrap() as f64,
+        first_score,
         first_mcts_ult_ttt_tree,
         second_mcts_ult_ttt_tree,
     ))
@@ -154,10 +157,10 @@ pub fn run_training<H, UP, EP, SP, MP, SO, USP, TT, S>(
     num_matches: usize,
 ) -> Result<()>
 where
-    H: Heuristic<UltTTTMCTSGame>,
+    H: Heuristic<UltTTTMCTSGame, TwoPlayerScore>,
     UP: UCTPolicy<UltTTTMCTSGame, UltTTTMCTSConfig>,
-    EP: ExpansionPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
-    SP: SimulationPolicy<UltTTTMCTSGame, H, UltTTTMCTSConfig>,
+    EP: ExpansionPolicy<UltTTTMCTSGame, TwoPlayerScore, H, UltTTTMCTSConfig>,
+    SP: SimulationPolicy<UltTTTMCTSGame, TwoPlayerScore, H, UltTTTMCTSConfig>,
     MP: SelectMovePolicy<UltTTTMCTSGame>,
     SO: SolverPolicy<UltTTTMCTSGame>,
     USP: UCTStatsPolicy<UltTTTMCTSGame, H, UltMCTSTraining<H, UP, EP, SP, MP, SO>>,

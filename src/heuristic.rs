@@ -3,7 +3,7 @@
 use super::{NextActionConstraint, UltTTTHeuristicConfig, UltTTTMCTSGame};
 use my_lib::{
     my_map_3x3::CellIndex3x3,
-    my_mcts::{GameOutcome, Heuristic, MCTSGame},
+    my_mcts::{Heuristic, MCTSGame, SimulationScore, TwoPlayer, TwoPlayerScore},
     my_tic_tac_toe::TicTacToeStatus,
 };
 use std::collections::HashSet;
@@ -11,56 +11,67 @@ use std::collections::HashSet;
 #[derive(Clone)]
 pub struct UltTTTHeuristic {}
 
+#[allow(clippy::too_many_arguments)]
 impl UltTTTHeuristic {
     pub fn get_constraint_factors(
-        previous_player: TicTacToeStatus,
+        previous_player: TwoPlayer,
         first_threats_of_mini_board: &HashSet<CellIndex3x3>,
         first_meta_threats: &HashSet<CellIndex3x3>,
         second_threats_of_mini_board: &HashSet<CellIndex3x3>,
         second_meta_threats: &HashSet<CellIndex3x3>,
         mini_board_index: CellIndex3x3,
         constraint_factor: f32,
-    ) -> Option<(f32, f32)> {
-        // check direct loss -> look at threats of other player
-        if match previous_player {
-            TicTacToeStatus::First => {
-                !second_threats_of_mini_board.is_empty()
+        direct_loss_value: f32,
+    ) -> Result<(f32, f32), TwoPlayerScore> {
+        // check direct win for current player, resulting from bad move of previous player
+        match previous_player {
+            TwoPlayer::First => {
+                if !second_threats_of_mini_board.is_empty()
                     && second_meta_threats.contains(&mini_board_index)
+                {
+                    // direct win for second
+                    return Err(TwoPlayerScore {
+                        first: direct_loss_value,
+                        second: 1.0 - direct_loss_value,
+                    });
+                }
             }
-            TicTacToeStatus::Second => {
-                !first_threats_of_mini_board.is_empty()
+            TwoPlayer::Second => {
+                if !first_threats_of_mini_board.is_empty()
                     && first_meta_threats.contains(&mini_board_index)
+                {
+                    // direct win for first
+                    return Err(TwoPlayerScore {
+                        first: 1.0 - direct_loss_value,
+                        second: direct_loss_value,
+                    });
+                }
             }
-            _ => unreachable!("Player is always First or Second"),
-        } {
-            // direct loss -> no constraint factors
-            return None;
         }
 
         match previous_player {
-            TicTacToeStatus::First => {
+            TwoPlayer::First => {
                 let first_threat_overlap_ratio =
                     UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         first_meta_threats,
                         second_threats_of_mini_board,
                     );
-                Some((
+                Ok((
                     1.0 + first_threat_overlap_ratio * constraint_factor,
                     1.0 + (1.0 - first_threat_overlap_ratio) * constraint_factor,
                 ))
             }
-            TicTacToeStatus::Second => {
+            TwoPlayer::Second => {
                 let second_threat_overlap_ratio =
                     UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         second_meta_threats,
                         first_threats_of_mini_board,
                     );
-                Some((
+                Ok((
                     1.0 + (1.0 - second_threat_overlap_ratio) * constraint_factor,
                     1.0 + second_threat_overlap_ratio * constraint_factor,
                 ))
             }
-            _ => unreachable!("Player is always First or Second"),
         }
     }
     fn get_threat_overlap_ratio_for_previous_player(
@@ -85,22 +96,22 @@ impl UltTTTHeuristic {
     }
 }
 
-impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
+impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
     type Config = UltTTTHeuristicConfig;
 
     fn evaluate_state(
         state: &<UltTTTMCTSGame as MCTSGame>::State,
-        perspective_player: Option<<UltTTTMCTSGame as MCTSGame>::Player>,
         heuristic_config: &Self::Config,
-    ) -> f32 {
-        // If perspective_player is not previous_player, we need to invert heuristic score
-        let perspective_is_previous_player = match perspective_player {
-            Some(player) => player == state.previous_player,
-            None => true,
-        };
-
+    ) -> TwoPlayerScore {
+        // we calculate heuristic from view of first
         let score = match UltTTTMCTSGame::evaluate(state) {
-            Some(value) => value.to_score(),
+            Some(value) => {
+                let score = TwoPlayerScore::from(value);
+                <TwoPlayerScore as SimulationScore<UltTTTMCTSGame>>::get_player_score(
+                    &score,
+                    TwoPlayer::First,
+                )
+            }
             None => {
                 // ToDo: if status map contains won cells and vacant cells cannot change win status of player with
                 // most won cells, than this is a win for player of most won cells. Try to get this in heuristic.
@@ -179,17 +190,14 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
                                                 &second_meta_threats,
                                                 status_index,
                                                 heuristic_config.constraint_factor,
+                                                heuristic_config.direct_loss_value,
                                             ) {
-                                                Some((first_factor, second_factor)) => {
+                                                Ok((first_factor, second_factor)) => {
                                                     (first_factor, second_factor)
                                                 }
-                                                None => {
-                                                    // direct loss
-                                                    return if perspective_is_previous_player {
-                                                        heuristic_config.direct_loss_value
-                                                    } else {
-                                                        1.0 - heuristic_config.direct_loss_value
-                                                    };
+                                                Err(score) => {
+                                                    // direct win for next player
+                                                    return score;
                                                 }
                                             }
                                         } else {
@@ -206,17 +214,14 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
                                             &second_meta_threats,
                                             status_index,
                                             heuristic_config.free_choice_constraint_factor,
+                                            heuristic_config.direct_loss_value,
                                         ) {
-                                            Some((first_factor, second_factor)) => {
+                                            Ok((first_factor, second_factor)) => {
                                                 (first_factor, second_factor)
                                             }
-                                            None => {
-                                                // direct loss
-                                                return if perspective_is_previous_player {
-                                                    heuristic_config.direct_loss_value
-                                                } else {
-                                                    1.0 - heuristic_config.direct_loss_value
-                                                };
+                                            Err(score) => {
+                                                // direct win for next player
+                                                return score;
                                             }
                                         }
                                     }
@@ -260,16 +265,10 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
             }
         };
         // score is calculated from perspective of first
-        // --> invert score, if previous_player is second
-        let score = match state.previous_player {
-            TicTacToeStatus::First => score,
-            TicTacToeStatus::Second => 1.0 - score,
-            _ => unreachable!("Player is always First or Second"),
-        };
-        if perspective_is_previous_player {
-            score
-        } else {
-            1.0 - score
+        // --> invert score for second
+        TwoPlayerScore {
+            first: score,
+            second: 1.0 - score,
         }
     }
 
@@ -277,8 +276,8 @@ impl Heuristic<UltTTTMCTSGame> for UltTTTHeuristic {
         state: &<UltTTTMCTSGame as MCTSGame>::State,
         mv: &<UltTTTMCTSGame as MCTSGame>::Move,
         heuristic_config: &Self::Config,
-    ) -> f32 {
+    ) -> TwoPlayerScore {
         let new_state = UltTTTMCTSGame::apply_move(state, mv);
-        UltTTTHeuristic::evaluate_state(&new_state, None, heuristic_config)
+        UltTTTHeuristic::evaluate_state(&new_state, heuristic_config)
     }
 }

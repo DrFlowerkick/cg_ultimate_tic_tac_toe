@@ -38,7 +38,7 @@ fn run() -> anyhow::Result<()> {
     let filename = "random_search_results.csv";
 
     let random_search_configuration = RandomSearch {
-        iterations: 5_000,
+        iterations: 50,
 
         population_saver: Some(PopulationSaver {
             file_path: filename.into(),

@@ -17,7 +17,7 @@ fn run() -> anyhow::Result<()> {
         console_format: LogFormat::PlainText,
         file_log: Some(FileLogConfig {
             directory: ".",
-            prefix: "evolutionary_optimizer_05_log".into(),
+            prefix: "evolutionary_optimizer_06_log".into(),
             format: LogFormat::Json,
         }),
     }
@@ -31,7 +31,7 @@ fn run() -> anyhow::Result<()> {
         .build_global()
         .unwrap();
 
-    let filename = "evolutionary_optimizer_results_05.csv";
+    let filename = "evolutionary_optimizer_results_06.csv";
     let population_size = 50;
     let param_bounds = Config::param_bounds();
     let population_saver = Some(PopulationSaver {
@@ -56,11 +56,11 @@ fn run() -> anyhow::Result<()> {
         estimated_num_of_steps: 50 * 100, // 50 candidates and 100 matches
     };
 
-    /*let initial_population = initial_population.reevaluate_population(
+    let initial_population = initial_population.reevaluate_population(
         &population_generator,
         &param_bounds,
         population_saver.clone(),
-    )?;*/
+    )?;
 
     let initial_population = initial_population.resize_population(
         population_size,

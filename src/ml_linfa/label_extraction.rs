@@ -33,7 +33,7 @@ pub fn collect_labels<G, H, A, T, S>(
 where
     G: MCTSGame,
     G::State: FeatureExtraction,
-    H: Heuristic<G>,
+    H: Heuristic<G, A::Score>,
     A: MCTSAlgo<G, H>,
     T::NodeID: Hash,
     T: MCTSTree<G, H, A>,

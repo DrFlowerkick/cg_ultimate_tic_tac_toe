@@ -7,9 +7,10 @@ use std::{
 
 use super::*;
 use my_lib::my_mcts::{
-    DefaultSimulationPolicy, DynamicCWithExplorationBoost, GameOutcome, HeuristicCutoff,
-    HybridWithScoreCache, MCTSAlgo, MostVisitedAndMaxMean, NoHeuristic, NoTranspositionTable,
-    NodeOnly, PlainMCTS, PlainTTHashMap, PlainTree, ProgressiveWidening, SolverBounds,
+    DefaultSimulationPolicy, DynamicCWithExplorationBoost, HeuristicCutoff, HybridWithScoreCache,
+    MCTSAlgo, MostVisitedAndMaxMean, NoHeuristic, NoTranspositionTable, NodeOnly, PlainMCTS,
+    PlainTTHashMap, PlainTree, ProgressiveWidening, SimulationScore, SolverBounds,
+    TwoPlayerPlainMCTS,
 };
 
 const TIME_OUT_FIRST_TURN: Duration = Duration::from_millis(995);
@@ -17,7 +18,7 @@ const TIME_OUT_SUCCESSIVE_TURNS: Duration = Duration::from_millis(95);
 const EXPECTED_NUM_NODES: usize = 220_000;
 const EXPECTED_NUM_NODES_PLAIN: usize = 400_000;
 
-type UltTTTMCTSFirst = PlainMCTS<
+type UltTTTMCTSFirst = TwoPlayerPlainMCTS<
     UltTTTMCTSGame,
     UltTTTHeuristic,
     UltTTTMCTSConfig,
@@ -34,7 +35,7 @@ type UltTTTMCTSTreeFirst = PlainTree<
     HybridWithScoreCache,
     PlainTTHashMap<UltTTT>,
 >;
-type UltTTTMCTSSecond = PlainMCTS<
+type UltTTTMCTSSecond = TwoPlayerPlainMCTS<
     UltTTTMCTSGame,
     NoHeuristic,
     UltTTTMCTSConfig,
@@ -68,6 +69,7 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
         let mut second_time_out = TIME_OUT_FIRST_TURN;
 
         let mut first = true;
+        let mut turn = 0;
 
         while UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).is_none() {
             if first {
@@ -79,11 +81,13 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
                 );
                 let mut number_of_iterations = 0;
                 while start.elapsed() < first_time_out {
-                    first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree);
+                    first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree, turn);
                     number_of_iterations += 1;
                 }
                 first_time_out = TIME_OUT_SUCCESSIVE_TURNS;
-                let selected_move = *first_mcts_ult_ttt.select_move(&mut first_mcts_ult_ttt_tree);
+                let selected_move = *first_mcts_ult_ttt
+                    .select_move(&mut first_mcts_ult_ttt_tree)
+                    .0;
                 let (x_ttt, y_ttt) = <(u8, u8)>::from(selected_move);
                 eprintln!(
                     "first : ({}, {}) (number_of_iterations: {})",
@@ -103,11 +107,13 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
                 );
                 let mut number_of_iterations = 0;
                 while start.elapsed() < second_time_out {
-                    second_mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree);
+                    second_mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree, turn);
                     number_of_iterations += 1;
                 }
                 second_time_out = TIME_OUT_SUCCESSIVE_TURNS;
-                let selected_move = *second_mcts_ult_ttt.select_move(&mut second_mcts_ult_ttt_tree);
+                let selected_move = *second_mcts_ult_ttt
+                    .select_move(&mut second_mcts_ult_ttt_tree)
+                    .0;
                 let (x_ttt, y_ttt) = <(u8, u8)>::from(selected_move);
                 eprintln!(
                     "second: ({}, {}) (number_of_iterations: {})",
@@ -119,6 +125,7 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
                     UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, &selected_move);
                 first = true;
             }
+            turn += 1;
         }
         eprintln!("Game ended");
         eprintln!("{}", first_ult_ttt_game_data);
@@ -135,9 +142,14 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
                 assert!(false, "vacant: Game ended without winner!?");
             }
         }
-        wins += UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data)
-            .map(|o| o.to_score())
-            .unwrap();
+
+        let score =
+            TwoPlayerScore::from(UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).unwrap());
+        let first_score = <TwoPlayerScore as SimulationScore<UltTTTMCTSGame>>::get_player_score(
+            &score,
+            TwoPlayer::First,
+        ) as f64;
+        wins += first_score;
     }
     println!("{} wins out of {} matches.", wins, number_of_matches);
     //assert_eq!(wins, 25.0);
@@ -180,19 +192,18 @@ fn test_mcts_ult_ttt_reset_root() {
         let mut first = i % 2 == 0;
         let first_is_start_player = first;
         if !first {
-            first_ult_ttt_game_data.set_current_player(TicTacToeStatus::Second);
-            second_ult_ttt_game_data.set_current_player(TicTacToeStatus::Second);
+            first_ult_ttt_game_data.set_current_player(TwoPlayer::Second);
+            second_ult_ttt_game_data.set_current_player(TwoPlayer::Second);
         }
         let mut turn_counter = 0;
         while UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).is_none() {
-            turn_counter += 1;
             if first {
                 let start = Instant::now();
                 if !first_mcts_ult_ttt.set_root(
                     &first_ult_ttt_game_data,
                     &mut first_mcts_ult_ttt_tree,
                     2,
-                ) && turn_counter > 2
+                ) && turn_counter > 1
                 {
                     first_reset_counter
                         .entry(first_is_start_player)
@@ -200,10 +211,12 @@ fn test_mcts_ult_ttt_reset_root() {
                         .or_insert(vec![turn_counter]);
                 }
                 while start.elapsed() < first_time_out {
-                    first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree);
+                    first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree, turn_counter);
                 }
                 first_time_out = TIME_OUT_SUCCESSIVE_TURNS;
-                let selected_move = *first_mcts_ult_ttt.select_move(&mut first_mcts_ult_ttt_tree);
+                let selected_move = *first_mcts_ult_ttt
+                    .select_move(&mut first_mcts_ult_ttt_tree)
+                    .0;
                 first_ult_ttt_game_data =
                     UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, &selected_move);
                 second_ult_ttt_game_data =
@@ -223,16 +236,19 @@ fn test_mcts_ult_ttt_reset_root() {
                         .or_insert(vec![turn_counter]);
                 }
                 while start.elapsed() < second_time_out {
-                    second_mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree);
+                    second_mcts_ult_ttt.iterate(&mut second_mcts_ult_ttt_tree, turn_counter);
                 }
                 second_time_out = TIME_OUT_SUCCESSIVE_TURNS;
-                let selected_move = *second_mcts_ult_ttt.select_move(&mut second_mcts_ult_ttt_tree);
+                let selected_move = *second_mcts_ult_ttt
+                    .select_move(&mut second_mcts_ult_ttt_tree)
+                    .0;
                 second_ult_ttt_game_data =
                     UltTTTMCTSGame::apply_move(&second_ult_ttt_game_data, &selected_move);
                 first_ult_ttt_game_data =
                     UltTTTMCTSGame::apply_move(&first_ult_ttt_game_data, &selected_move);
                 first = true;
             }
+            turn_counter += 1;
         }
         eprint!("Game ended: ");
         match first_ult_ttt_game_data.status_map.get_status() {
@@ -248,9 +264,13 @@ fn test_mcts_ult_ttt_reset_root() {
                 assert!(false, "vacant: Game ended without winner!?");
             }
         }
-        wins += UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data)
-            .map(|o| o.to_score())
-            .unwrap();
+        let score =
+            TwoPlayerScore::from(UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).unwrap());
+        let first_score = <TwoPlayerScore as SimulationScore<UltTTTMCTSGame>>::get_player_score(
+            &score,
+            TwoPlayer::First,
+        ) as f64;
+        wins += first_score;
     }
     println!(
         "New heuristic wins {} out of {} matches.",

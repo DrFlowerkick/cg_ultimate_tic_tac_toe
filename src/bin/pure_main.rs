@@ -1,10 +1,10 @@
 // This version of main does not use any heuristic feature and no expansion boost
 
 use my_lib::my_mcts::{
-    DefaultSimulationPolicy, DynamicC, ExpandAll, MCTSAlgo, MCTSGame, MCTSTree, MostVisited,
-    NoHeuristic, NoSolver, NoTranspositionTable, NodeOnly, PlainMCTS, PlainTree,
+    DefaultSimulationPolicy, DynamicC, MCTSAlgo, MCTSGame, MCTSTree, MostVisitedAndMaxMean,
+    NoHeuristic, NoTranspositionTable, NodeOnlyWithScoreCache, PlainTree, ProgressiveWidening,
+    SolverBounds, TwoPlayer, TwoPlayerPlainMCTS,
 };
-use my_lib::my_tic_tac_toe::TicTacToeStatus;
 
 use std::io;
 use std::sync::mpsc;
@@ -22,7 +22,7 @@ macro_rules! parse_input {
 fn main() {
     let mut start = Instant::now();
     let time_out_first_turn = Duration::from_millis(990);
-    let time_out_successive_turns = Duration::from_millis(85);
+    let time_out_successive_turns = Duration::from_millis(60);
     let time_out_codingame_input = Duration::from_millis(60_000);
 
     // start parallel thread for input of codingame
@@ -53,19 +53,24 @@ fn main() {
     });
 
     // prepare mcts
-    let expected_num_nodes = 160_000;
-    type UltTTTMCTS = PlainMCTS<
+    let expected_num_nodes = 400_000;
+    type UltTTTMCTS = TwoPlayerPlainMCTS<
         UltTTTMCTSGame,
         NoHeuristic,
         UltTTTMCTSConfig,
         DynamicC,
-        ExpandAll<UltTTTMCTSGame>,
+        ProgressiveWidening<UltTTTMCTSGame, UltTTTMCTSConfig>,
         DefaultSimulationPolicy,
-        MostVisited,
-        NoSolver,
+        MostVisitedAndMaxMean,
+        SolverBounds<UltTTTMCTSGame>,
     >;
-    type UltTTTMCTSTree =
-        PlainTree<UltTTTMCTSGame, NoHeuristic, UltTTTMCTS, NodeOnly, NoTranspositionTable>;
+    type UltTTTMCTSTree = PlainTree<
+        UltTTTMCTSGame,
+        NoHeuristic,
+        UltTTTMCTS,
+        NodeOnlyWithScoreCache,
+        NoTranspositionTable,
+    >;
     let mut game_data = UltTTT::new();
     let mut mcts_ult_ttt = UltTTTMCTS::new(UltTTTMCTSConfig::default(), NoHeuristic {});
     let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
@@ -78,6 +83,7 @@ fn main() {
     let mut instant_input_received = Instant::now();
     let mut input_received = false;
     let mut number_of_iterations = 0;
+    let mut solver = None;
     eprintln!("Starting pre-filling tree");
     loop {
         match rx.try_recv() {
@@ -93,7 +99,14 @@ fn main() {
                     // check if opponent is starting_player
                     // me is start player, if (opponent_row, opponent_col) == (-1, -1)
                     if opponent_row >= 0 {
-                        eprintln!("I'm second player.");
+                        eprintln!(
+                            "I'm second player. Tree size: {}",
+                            mcts_ult_ttt_tree.get_tree_size()
+                        );
+                        // set exploration boost with me as Second
+                        mcts_ult_ttt
+                            .mcts_config
+                            .optimized_v05_set_exploration_boost(TwoPlayer::Second);
                         // opponent made a move, increment turn counter
                         turn_counter += 1;
                         // opponent is start player
@@ -103,19 +116,15 @@ fn main() {
                             &game_data,
                             &UltTTTMove::try_from(opp_action).unwrap(),
                         );
-                        if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2) {
+                        if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1) {
                             eprintln!("Reset root of secondary_mcts_ult_ttt.");
                         }
-                        // set exploration boost with me as Second
-                        mcts_ult_ttt
-                            .mcts_config
-                            .optimized_v05_set_exploration_boost(TicTacToeStatus::Second);
                     } else {
                         eprintln!("I'm first player.");
                         // set exploration boost with me as First
                         mcts_ult_ttt
                             .mcts_config
-                            .optimized_v05_set_exploration_boost(TicTacToeStatus::First);
+                            .optimized_v05_set_exploration_boost(TwoPlayer::First);
                     }
                 } else {
                     // successive turn
@@ -127,12 +136,14 @@ fn main() {
                         &UltTTTMove::try_from(opp_action).unwrap(),
                     );
                     // set root to opponent move
-                    if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2) {
+                    if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1) {
                         eprintln!("Reset root after opponent move in turn {}.", turn_counter);
                     }
                 }
-                instant_input_received = Instant::now();
+                // reset solver to None, since outcome may change from Draw to Win
+                solver = None;
                 input_received = true;
+                instant_input_received = Instant::now();
             }
             Err(mpsc::TryRecvError::Empty) => {
                 // no new input received
@@ -142,26 +153,36 @@ fn main() {
                 }
                 // expand mcts tree until new input is received and
                 // time_out after received input is reached
-                mcts_ult_ttt.iterate(&mut mcts_ult_ttt_tree);
-                number_of_iterations += 1;
+                if solver.is_none() {
+                    solver = mcts_ult_ttt.iterate(&mut mcts_ult_ttt_tree, turn_counter);
+                    number_of_iterations += 1;
+                }
+                // select move after given time_out
                 if input_received && instant_input_received.elapsed() > time_out {
-                    eprintln!(
-                        "time from my perspective: {:?}",
-                        instant_input_received.elapsed()
-                    );
-                    eprintln!("total time of iterations: {:?}", start.elapsed());
                     turn_counter += 1;
-                    eprintln!(
-                        "Iterations of turn {}: {}",
-                        turn_counter, number_of_iterations
-                    );
                     // select my move and send it to codingame
-                    let selected_move = *mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
-                    game_data = UltTTTMCTSGame::apply_move(&game_data, &selected_move);
+                    let (selected_move, win_probability) =
+                        mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
+                    game_data = UltTTTMCTSGame::apply_move(&game_data, selected_move);
                     selected_move.execute_action();
                     // set root to my move; we expect to always find root, since we selected move from existing nodes
-                    assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2));
-                    eprintln!("Size of tree: {}", mcts_ult_ttt_tree.get_tree_size());
+                    assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1));
+                    eprintln!(
+                        "time from my perspective: {:?}\n\
+                         total time of iterations: {:?}\n\
+                         Tree solved: {:?}\nwin probability: {}\n\
+                         minimum possible result: {:?}\n\
+                         Iterations of turn {}: {}\n\
+                         Size of tree: {}",
+                        instant_input_received.elapsed(),
+                        start.elapsed(),
+                        solver,
+                        win_probability,
+                        mcts_ult_ttt_tree.get_guaranteed_outcome(),
+                        turn_counter,
+                        number_of_iterations,
+                        mcts_ult_ttt_tree.get_tree_size()
+                    );
                     // reset variables and timer
                     number_of_iterations = 0;
                     time_out = time_out_successive_turns;

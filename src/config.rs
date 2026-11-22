@@ -2,14 +2,11 @@
 
 use std::collections::HashMap;
 
-use my_lib::{
-    my_mcts::{BaseConfig, BaseHeuristicConfig, HeuristicConfig, MCTSConfig},
-    my_tic_tac_toe::TicTacToeStatus,
-};
+use my_lib::my_mcts::{BaseConfig, BaseHeuristicConfig, HeuristicConfig, MCTSConfig, TwoPlayer};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UltTTTMCTSConfig {
-    pub base_config: BaseConfig<TicTacToeStatus>,
+    pub base_config: BaseConfig<TwoPlayer>,
 }
 
 // exploration_constant,progressive_widening_constant,progressive_widening_exponent,early_cut_off_depth,
@@ -22,11 +19,7 @@ impl UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.298,
-                exploration_boost: [
-                    (TicTacToeStatus::First, 1.0),
-                    (TicTacToeStatus::Second, 1.0),
-                ]
-                .into(),
+                exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
                 progressive_widening_constant: 1.602,
                 progressive_widening_exponent: 0.333,
                 early_cut_off_depth: 15,
@@ -37,11 +30,7 @@ impl UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.992,
-                exploration_boost: [
-                    (TicTacToeStatus::First, 1.0),
-                    (TicTacToeStatus::Second, 1.0),
-                ]
-                .into(),
+                exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
                 progressive_widening_constant: 1.584,
                 progressive_widening_exponent: 0.333,
                 early_cut_off_depth: 12,
@@ -52,11 +41,7 @@ impl UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.101,
-                exploration_boost: [
-                    (TicTacToeStatus::First, 1.490),
-                    (TicTacToeStatus::Second, 1.914),
-                ]
-                .into(),
+                exploration_boost: [(TwoPlayer::First, 1.490), (TwoPlayer::Second, 1.914)].into(),
                 progressive_widening_constant: 1.222,
                 progressive_widening_exponent: 0.349,
                 early_cut_off_depth: 10,
@@ -68,28 +53,27 @@ impl UltTTTMCTSConfig {
         config.base_config.exploration_boost.clear();
         config
     }
-    pub fn optimized_v05_set_exploration_boost(&mut self, my_playing_position: TicTacToeStatus) {
+    pub fn optimized_v05_set_exploration_boost(&mut self, my_playing_position: TwoPlayer) {
         let config = Self::optimized_v05();
         match my_playing_position {
-            TicTacToeStatus::First => {
+            TwoPlayer::First => {
                 self.base_config.exploration_boost = config.base_config.exploration_boost;
             }
-            TicTacToeStatus::Second => {
+            TwoPlayer::Second => {
                 // exploration boost in config is defined as
                 // me: First and opp: Second
                 // If my playing position is second, I have to switch the exploration boost parameters
-                let mut exploration_boost: HashMap<TicTacToeStatus, f32> = HashMap::new();
+                let mut exploration_boost: HashMap<TwoPlayer, f32> = HashMap::new();
                 exploration_boost.insert(
-                    TicTacToeStatus::First,
-                    config.exploration_boost(TicTacToeStatus::Second),
+                    TwoPlayer::First,
+                    config.exploration_boost(TwoPlayer::Second),
                 );
                 exploration_boost.insert(
-                    TicTacToeStatus::Second,
-                    config.exploration_boost(TicTacToeStatus::First),
+                    TwoPlayer::Second,
+                    config.exploration_boost(TwoPlayer::First),
                 );
                 self.base_config.exploration_boost = exploration_boost;
             }
-            _ => panic!("My playing position must always be First or Second"),
         }
     }
 }
@@ -99,11 +83,7 @@ impl Default for UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.4,
-                exploration_boost: [
-                    (TicTacToeStatus::First, 1.0),
-                    (TicTacToeStatus::Second, 1.0),
-                ]
-                .into(),
+                exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
                 progressive_widening_constant: 2.0,
                 progressive_widening_exponent: 0.5,
                 early_cut_off_depth: 30,
@@ -112,11 +92,11 @@ impl Default for UltTTTMCTSConfig {
     }
 }
 
-impl MCTSConfig<TicTacToeStatus> for UltTTTMCTSConfig {
+impl MCTSConfig<TwoPlayer> for UltTTTMCTSConfig {
     fn exploration_constant(&self) -> f32 {
         self.base_config.exploration_constant
     }
-    fn exploration_boost(&self, player: TicTacToeStatus) -> f32 {
+    fn exploration_boost(&self, player: TwoPlayer) -> f32 {
         self.base_config.exploration_boost(player)
     }
     fn progressive_widening_constant(&self) -> f32 {
@@ -160,6 +140,7 @@ impl UltTTTHeuristicConfig {
                 progressive_widening_decay_rate: 0.844,
                 early_cut_off_lower_bound: 0.025,
                 early_cut_off_upper_bound: 0.942,
+                max_turn: None,
             },
             control_base_weight: 0.600,
             control_progress_offset: 0.365,
@@ -180,6 +161,7 @@ impl UltTTTHeuristicConfig {
                 progressive_widening_decay_rate: 0.837,
                 early_cut_off_lower_bound: 0.078,
                 early_cut_off_upper_bound: 0.947,
+                max_turn: Some(5),
             },
             control_base_weight: 0.600,
             control_progress_offset: 0.231,
@@ -200,6 +182,7 @@ impl UltTTTHeuristicConfig {
                 progressive_widening_decay_rate: 0.823,
                 early_cut_off_lower_bound: 0.065,
                 early_cut_off_upper_bound: 0.942,
+                max_turn: Some(80),
             },
             control_base_weight: 0.462,
             control_progress_offset: 0.294,
@@ -238,6 +221,7 @@ impl Default for UltTTTHeuristicConfig {
                 progressive_widening_decay_rate: 0.95,
                 early_cut_off_lower_bound: 0.05,
                 early_cut_off_upper_bound: 0.95,
+                max_turn: None,
             },
             control_base_weight: 0.3,
             control_progress_offset: 0.4,
