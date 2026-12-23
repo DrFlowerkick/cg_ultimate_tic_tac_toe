@@ -61,6 +61,10 @@ where
                 hash,
                 generation,
                 visits,
+                // ToDo: this does not work as expected anymore, since last refactoring
+                // accumulated value is always from view of previous_player! Before it was
+                // from view of "perspective_player" (which was First), which is now removed
+                // from code.
                 score: tree.get_target_accumulated_value(path_node) as f64,
                 features,
             };

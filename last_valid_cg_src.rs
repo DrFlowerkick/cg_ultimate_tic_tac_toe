@@ -1009,7 +1009,7 @@ impl TicTacToeGameData {
     fn get_cell_value(&self, cell: MapPoint<X, Y>) -> TicTacToeStatus {
         *self.map.get(cell)
     }
-    fn get_first_vacant_cell(&self) -> Option<(MapPoint<X, Y>, &TicTacToeStatus)> {
+    fn find_vacant_cell(&self) -> Option<(MapPoint<X, Y>, &TicTacToeStatus)> {
         self.map.iter().find(|(_, v)| v.is_vacant())
     }
     fn count_player_cells(&self, count_player: MonteCarloPlayer) -> usize {
@@ -1485,13 +1485,13 @@ impl<'a> IterUltTTT<'a> {
             result.next_action_square_is_specified = true;
         } else if ult_ttt_data.next_action_square_is_specified {
             result.player_action.ult_ttt_big = ult_ttt_data.player_action.ult_ttt_small;
-            result.player_action.ult_ttt_small = ult_ttt_data.map.get(result.player_action.ult_ttt_big).get_first_vacant_cell().unwrap().0;
+            result.player_action.ult_ttt_small = ult_ttt_data.map.get(result.player_action.ult_ttt_big).find_vacant_cell().unwrap().0;
             result.next_action_square_is_specified = true;
         } else {
-            match result.ult_ttt_data.status_map.get_first_vacant_cell() {
+            match result.ult_ttt_data.status_map.find_vacant_cell() {
                 Some((new_iter_ttt_big, _)) => {
                     result.player_action.ult_ttt_big = new_iter_ttt_big;
-                    result.player_action.ult_ttt_small = ult_ttt_data.map.get(new_iter_ttt_big).get_first_vacant_cell().unwrap().0;
+                    result.player_action.ult_ttt_small = ult_ttt_data.map.get(new_iter_ttt_big).find_vacant_cell().unwrap().0;
                 },
                 None => result.iter_finished = true,
             };

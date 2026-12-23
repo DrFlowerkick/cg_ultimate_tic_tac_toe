@@ -55,8 +55,8 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
     for i in 0..number_of_matches {
         eprintln!("________match {}________", i + 1);
         let first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
-            UltTTTMCTSConfig::default(),
-            UltTTTHeuristicConfig::default(),
+            UltTTTMCTSConfig::optimized_v05(),
+            UltTTTHeuristicConfig::optimized_v05(),
         );
         let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
         let mut first_ult_ttt_game_data = UltTTT::new();

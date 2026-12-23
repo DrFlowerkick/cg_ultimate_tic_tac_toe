@@ -12,6 +12,8 @@ fn main() {
     let mut start = Instant::now();
     let time_out_first_turn = Duration::from_millis(990);
     let time_out_successive_turns = Duration::from_millis(60);
+    let time_out_rec_input = Duration::from_millis(1);
+    let time_out_no_rec_iterations = Duration::from_millis(10);
     let time_out_codingame_input = Duration::from_millis(60_000);
     let (tx, rx) = mpsc::channel();
     thread::spawn(move || {
@@ -21,7 +23,10 @@ fn main() {
             let inputs = input_line.split(' ').collect::<Vec<_>>();
             let opponent_row = parse_input!(inputs[0], i32);
             let opponent_col = parse_input!(inputs[1], i32);
-            if tx.send((opponent_row, opponent_col)).is_err() {
+            if tx
+                .send((opponent_row, opponent_col, Instant::now()))
+                .is_err()
+            {
                 break;
             }
             let mut input_line = String::new();
@@ -67,8 +72,8 @@ fn main() {
     let mut solver = None;
     eprintln!("Starting pre-filling tree");
     loop {
-        match rx.try_recv() {
-            Ok((opponent_row, opponent_col)) => {
+        match rx.recv_timeout(time_out_rec_input) {
+            Ok((opponent_row, opponent_col, iir)) => {
                 let time_elapsed = start.elapsed();
                 if first_turn {
                     assert_eq!(
@@ -113,24 +118,34 @@ fn main() {
                 }
                 solver = None;
                 input_received = true;
-                instant_input_received = Instant::now();
+                instant_input_received = iir;
             }
-            Err(mpsc::TryRecvError::Empty) => {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
                 let time_elapsed_since_start = start.elapsed();
                 if time_elapsed_since_start > time_out_codingame_input {
                     panic!("Timeout while waiting for codingame input");
                 }
-                if solver.is_none() {
+                let (instant_iterations, time_out_iterations) = if input_received {
+                    (instant_input_received, time_out)
+                } else {
+                    (Instant::now(), time_out_no_rec_iterations)
+                };
+                while solver.is_none() && instant_iterations.elapsed() < time_out_iterations {
                     solver = mcts_ult_ttt.iterate(&mut mcts_ult_ttt_tree, turn_counter);
                     number_of_iterations += 1;
                 }
-                if input_received && instant_input_received.elapsed() > time_out {
+                if input_received {
                     turn_counter += 1;
                     let (selected_move, win_probability) =
                         mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
                     game_data = UltTTTMCTSGame::apply_move(&game_data, selected_move);
                     selected_move.execute_action();
+                    let guaranteed_outcome = mcts_ult_ttt_tree.get_guaranteed_outcome();
                     assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1));
+                    let prune_pred = |total_size: usize, size_from_root: usize| -> bool {
+                        total_size / size_from_root > 2
+                    };
+                    mcts_ult_ttt_tree.prune_to_root_if(prune_pred);
                     eprintln!(
                         "time from my perspective: {:?}\n\
                          total time of iterations: {:?}\n\
@@ -142,7 +157,7 @@ fn main() {
                         start.elapsed(),
                         solver,
                         win_probability,
-                        mcts_ult_ttt_tree.get_guaranteed_outcome(),
+                        guaranteed_outcome,
                         turn_counter,
                         number_of_iterations,
                         mcts_ult_ttt_tree.get_tree_size()
@@ -154,7 +169,7 @@ fn main() {
                     start = Instant::now();
                 }
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 panic!("Codingame input thread disconnected");
             }
         }
@@ -302,7 +317,7 @@ impl UltTTT {
     }
     fn next_player(&mut self) {
         self.previous_player = self.current_player;
-        self.current_player = self.current_player.next();
+        self.current_player = self.current_player.next_player();
     }
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -375,8 +390,8 @@ impl MCTSGame for UltTTTMCTSGame {
     fn evaluate(state: &Self::State) -> Option<Self::Outcome> {
         let mut status = state.status_map.get_status();
         if status == TicTacToeStatus::Tie {
-            let my_squares = state.status_map.count_me_cells();
-            let opp_squares = state.status_map.count_opp_cells();
+            let my_squares = state.status_map.count_first_cells();
+            let opp_squares = state.status_map.count_second_cells();
             status = match my_squares.cmp(&opp_squares) {
                 Ordering::Greater => TicTacToeStatus::First,
                 Ordering::Less => TicTacToeStatus::Second,
@@ -828,14 +843,15 @@ enum TwoPlayer {
     First,
     Second,
 }
-impl GamePlayer for TwoPlayer {
-    fn next(&self) -> Self {
+impl TwoPlayer {
+    fn next_player(&self) -> Self {
         match self {
             TwoPlayer::First => TwoPlayer::Second,
             TwoPlayer::Second => TwoPlayer::First,
         }
     }
 }
+impl GamePlayer for TwoPlayer {}
 #[derive(Clone)]
 struct NoHeuristic {}
 impl HeuristicConfig for NoHeuristic {}
@@ -998,12 +1014,20 @@ where
         self.solver
             .update(children.map(|c| &c.solver), is_fully_expanded)
     }
+    fn filter_select_move(&self, child: &Self) -> bool {
+        self.solver.filter_select_move(&child.solver)
+    }
+}
+impl<G, H, A, UC> GuaranteedOutcome<G> for BaseNode<G, H, A, UC>
+where
+    G: MCTSGame,
+    H: Heuristic<G, A::Score>,
+    A: MCTSAlgo<G, H>,
+    UC: UCTCache<G, A::UCT, A::Config>,
+{
     fn get_guaranteed_outcome(&self) -> Option<G::Outcome> {
         self.solver
             .get_guaranteed_outcome(G::current_player(&self.state))
-    }
-    fn filter_select_move(&self, child: &Self) -> bool {
-        self.solver.filter_select_move(&child.solver)
     }
 }
 #[derive(Clone)]
@@ -1462,9 +1486,6 @@ where
             Some(self.root_id)
         }
     }
-    fn get_tree_size(&self) -> usize {
-        self.nodes.len()
-    }
     fn init_root(&mut self, state: G::State) -> Self::NodeID {
         self.root_id = 0;
         self.transposition_table.clear();
@@ -1614,9 +1635,6 @@ where
             }
         }
     }
-    fn get_guaranteed_outcome(&self) -> Option<G::Outcome> {
-        self.nodes[self.root_id].get_guaranteed_outcome()
-    }
     fn select_child_with_best_uct(
         &mut self,
         path_node: Self::PathNode,
@@ -1733,6 +1751,75 @@ where
                 edge_idx,
             } => Some(self.edges[parent_id][edge_idx].1.get_move()),
         }
+    }
+}
+impl<G, H, A, USP, TT> PruneToRoot for PlainTree<G, H, A, USP, TT>
+where
+    G: MCTSGame,
+    H: Heuristic<G, A::Score>,
+    A: MCTSAlgo<G, H>,
+    USP: UCTStatsPolicy<G, H, A>,
+    TT: TranspositionTable<G::State, usize>,
+{
+    fn prune_to_root(&mut self) {
+        let Some(root_id) = self.root_id() else {
+            return;
+        };
+        if root_id == 0 {
+            return;
+        }
+        let min_id = self.edges[root_id..]
+            .iter()
+            .flat_map(|e| e.iter().map(|(i, _)| *i))
+            .min()
+            .unwrap_or_default();
+        self.nodes.drain(..min_id);
+        self.edges.drain(..min_id);
+        for edge in self.edges.iter_mut() {
+            for (child_id, _) in edge.iter_mut() {
+                *child_id -= min_id;
+            }
+        }
+        self.set_root(0);
+        self.transposition_table.clear();
+        let (tt, nodes) = (&mut self.transposition_table, &self.nodes);
+        for (id, node) in nodes.iter().enumerate() {
+            tt.insert(node.get_state().clone(), id);
+        }
+    }
+    fn prune_to_root_if<F>(&mut self, pred: F)
+    where
+        F: Fn(usize, usize) -> bool,
+    {
+        let total_size = self.nodes.len();
+        let size_from_root = total_size - self.root_id;
+        if pred(total_size, size_from_root) {
+            self.prune_to_root();
+        }
+    }
+}
+impl<G, H, A, USP, TT> TreeSize for PlainTree<G, H, A, USP, TT>
+where
+    G: MCTSGame,
+    H: Heuristic<G, A::Score>,
+    A: MCTSAlgo<G, H>,
+    USP: UCTStatsPolicy<G, H, A>,
+    TT: TranspositionTable<G::State, usize>,
+{
+    fn get_tree_size(&self) -> usize {
+        self.nodes.len()
+    }
+}
+impl<G, H, A, USP, TT> GuaranteedOutcome<G> for PlainTree<G, H, A, USP, TT>
+where
+    G: MCTSGame,
+    H: Heuristic<G, A::Score>,
+    A: MCTSAlgo<G, H>,
+    USP: UCTStatsPolicy<G, H, A>,
+    TT: TranspositionTable<G::State, usize>,
+{
+    fn get_guaranteed_outcome(&self) -> Option<G::Outcome> {
+        self.nodes[self.root_id].get_guaranteed_outcome()
     }
 }
 trait MCTSConfig<Player: GamePlayer>: Clone + Sync + Send {
@@ -1890,9 +1977,7 @@ trait MCTSGame: Sized + Clone + Sync + Send {
     fn previous_player(state: &Self::State) -> Self::Player;
 }
 use std::hash::Hash;
-trait GamePlayer: PartialEq + Eq + Hash + Clone + Copy + Sync + Send {
-    fn next(&self) -> Self;
-}
+trait GamePlayer: PartialEq + Eq + Hash + Clone + Copy + Sync + Send {}
 trait HeuristicConfig {}
 trait Heuristic<G: MCTSGame, S: SimulationScore<G>>: Clone + Sync + Send {
     type Config: HeuristicConfig + Clone + Sync + Send;
@@ -1914,7 +1999,6 @@ where
     type NodeID: Copy + Eq + std::fmt::Debug;
     type PathNode: Copy + Eq + std::fmt::Debug;
     fn root_id(&self) -> Option<Self::NodeID>;
-    fn get_tree_size(&self) -> usize;
     fn init_root(&mut self, state: G::State) -> Self::NodeID;
     fn set_root(&mut self, new_root_id: Self::NodeID);
     fn get_node_id(
@@ -1949,7 +2033,6 @@ where
     fn get_target_accumulated_value(&self, path_node: Self::PathNode) -> f32;
     fn get_target_outcome(&self, path_node: Self::PathNode) -> Option<G::Outcome>;
     fn get_visits_from_parent(&self, path_node: Self::PathNode) -> usize;
-    fn get_guaranteed_outcome(&self) -> Option<G::Outcome>;
     fn select_child_with_best_uct(
         &mut self,
         path_node: Self::PathNode,
@@ -2028,7 +2111,6 @@ where
     fn get_outcome(&self) -> Option<G::Outcome>;
     fn filter_selection(&self, child: &Self) -> bool;
     fn update_solver<'a>(&'a mut self, children: impl Iterator<Item = &'a Self>) -> bool;
-    fn get_guaranteed_outcome(&self) -> Option<G::Outcome>;
     fn filter_select_move(&self, child: &Self) -> bool;
 }
 trait UCTCache<G, UCT, Config>: Clone + Sync + Send + Default
@@ -2064,6 +2146,18 @@ where
 {
     type Node: UCTCache<G, A::UCT, A::Config>;
     type Edge: UCTCache<G, A::UCT, A::Config>;
+}
+trait GuaranteedOutcome<G: MCTSGame> {
+    fn get_guaranteed_outcome(&self) -> Option<G::Outcome>;
+}
+trait PruneToRoot {
+    fn prune_to_root(&mut self);
+    fn prune_to_root_if<F>(&mut self, pred: F)
+    where
+        F: Fn(usize, usize) -> bool;
+}
+trait TreeSize {
+    fn get_tree_size(&self) -> usize;
 }
 use std::collections::HashSet;
 use std::collections::VecDeque;
@@ -2212,13 +2306,13 @@ impl TicTacToeGameData {
     fn get_cell_value(&self, cell: CellIndex3x3) -> TicTacToeStatus {
         *self.map.get_cell(cell)
     }
-    fn count_me_cells(&self) -> usize {
+    fn count_first_cells(&self) -> usize {
         self.map
             .iterate()
             .filter(|(_, v)| matches!(**v, TicTacToeStatus::First))
             .count()
     }
-    fn count_opp_cells(&self) -> usize {
+    fn count_second_cells(&self) -> usize {
         self.map
             .iterate()
             .filter(|(_, v)| matches!(**v, TicTacToeStatus::Second))

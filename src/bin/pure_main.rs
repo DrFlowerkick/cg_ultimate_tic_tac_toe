@@ -1,9 +1,9 @@
 // This version of main does not use any heuristic feature and no expansion boost
 
 use my_lib::my_mcts::{
-    DefaultSimulationPolicy, DynamicC, MCTSAlgo, MCTSGame, MCTSTree, MostVisitedAndMaxMean,
-    NoHeuristic, NoTranspositionTable, NodeOnlyWithScoreCache, PlainTree, ProgressiveWidening,
-    SolverBounds, TwoPlayer, TwoPlayerPlainMCTS,
+    DefaultSimulationPolicy, DynamicC, GuaranteedOutcome, MCTSAlgo, MCTSGame,
+    MostVisitedAndMaxMean, NoHeuristic, NoTranspositionTable, NodeOnlyWithScoreCache, PlainTree,
+    ProgressiveWidening, PruneToRoot, SolverBounds, TreeSize, TwoPlayer, TwoPlayerPlainMCTS,
 };
 
 use std::io;
@@ -23,6 +23,8 @@ fn main() {
     let mut start = Instant::now();
     let time_out_first_turn = Duration::from_millis(990);
     let time_out_successive_turns = Duration::from_millis(60);
+    let time_out_rec_input = Duration::from_millis(1);
+    let time_out_no_rec_iterations = Duration::from_millis(10);
     let time_out_codingame_input = Duration::from_millis(60_000);
 
     // start parallel thread for input of codingame
@@ -35,7 +37,10 @@ fn main() {
             let inputs = input_line.split(' ').collect::<Vec<_>>();
             let opponent_row = parse_input!(inputs[0], i32);
             let opponent_col = parse_input!(inputs[1], i32);
-            if tx.send((opponent_row, opponent_col)).is_err() {
+            if tx
+                .send((opponent_row, opponent_col, Instant::now()))
+                .is_err()
+            {
                 break;
             }
             // read remaining input, which is not needed
@@ -86,8 +91,8 @@ fn main() {
     let mut solver = None;
     eprintln!("Starting pre-filling tree");
     loop {
-        match rx.try_recv() {
-            Ok((opponent_row, opponent_col)) => {
+        match rx.recv_timeout(time_out_rec_input) {
+            Ok((opponent_row, opponent_col, iir)) => {
                 // codingame input received: opponent move or initial input
                 let time_elapsed = start.elapsed();
                 if first_turn {
@@ -143,30 +148,40 @@ fn main() {
                 // reset solver to None, since outcome may change from Draw to Win
                 solver = None;
                 input_received = true;
-                instant_input_received = Instant::now();
+                instant_input_received = iir;
             }
-            Err(mpsc::TryRecvError::Empty) => {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
                 // no new input received
                 let time_elapsed_since_start = start.elapsed();
                 if time_elapsed_since_start > time_out_codingame_input {
                     panic!("Timeout while waiting for codingame input");
                 }
-                // expand mcts tree until new input is received and
-                // time_out after received input is reached
-                if solver.is_none() {
+                // if no input has been received, expand mcts tree for some cycles
+                // if input has been received, expand until time for turn has been running out
+                let (instant_iterations, time_out_iterations) = if input_received {
+                    (instant_input_received, time_out)
+                } else {
+                    (Instant::now(), time_out_no_rec_iterations)
+                };
+                while solver.is_none() && instant_iterations.elapsed() < time_out_iterations {
                     solver = mcts_ult_ttt.iterate(&mut mcts_ult_ttt_tree, turn_counter);
                     number_of_iterations += 1;
                 }
                 // select move after given time_out
-                if input_received && instant_input_received.elapsed() > time_out {
+                if input_received {
                     turn_counter += 1;
                     // select my move and send it to codingame
                     let (selected_move, win_probability) =
                         mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
                     game_data = UltTTTMCTSGame::apply_move(&game_data, selected_move);
                     selected_move.execute_action();
+                    let guaranteed_outcome = mcts_ult_ttt_tree.get_guaranteed_outcome();
                     // set root to my move; we expect to always find root, since we selected move from existing nodes
                     assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1));
+                    let prune_pred = |total_size: usize, size_from_root: usize| -> bool {
+                        total_size / size_from_root > 2
+                    };
+                    mcts_ult_ttt_tree.prune_to_root_if(prune_pred);
                     eprintln!(
                         "time from my perspective: {:?}\n\
                          total time of iterations: {:?}\n\
@@ -178,7 +193,7 @@ fn main() {
                         start.elapsed(),
                         solver,
                         win_probability,
-                        mcts_ult_ttt_tree.get_guaranteed_outcome(),
+                        guaranteed_outcome,
                         turn_counter,
                         number_of_iterations,
                         mcts_ult_ttt_tree.get_tree_size()
@@ -191,7 +206,7 @@ fn main() {
                     start = Instant::now();
                 }
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 panic!("Codingame input thread disconnected");
             }
         }

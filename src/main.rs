@@ -1,7 +1,7 @@
 use my_lib::my_mcts::{
-    DynamicCWithExplorationBoost, HeuristicCutoff, HybridWithScoreCache, MCTSAlgo, MCTSGame,
-    MCTSTree, MostVisitedAndMaxMean, PlainTTHashMap, PlainTree, SolverBounds, TwoPlayer,
-    TwoPlayerPlainMCTS,
+    DynamicCWithExplorationBoost, GuaranteedOutcome, HeuristicCutoff, HybridWithScoreCache,
+    MCTSAlgo, MCTSGame, MostVisitedAndMaxMean, PlainTTHashMap, PlainTree, PruneToRoot,
+    SolverBounds, TreeSize, TwoPlayer, TwoPlayerPlainMCTS,
 };
 
 use std::io;
@@ -24,6 +24,8 @@ fn main() {
     let mut start = Instant::now();
     let time_out_first_turn = Duration::from_millis(990);
     let time_out_successive_turns = Duration::from_millis(90);
+    let time_out_rec_input = Duration::from_millis(1);
+    let time_out_no_rec_iterations = Duration::from_millis(10);
     let time_out_codingame_input = Duration::from_millis(60_000);
 
     // start parallel thread for input of codingame
@@ -77,8 +79,8 @@ fn main() {
     >;
     let mut game_data = UltTTT::new();
     let mut mcts_ult_ttt = UltTTTMCTS::new(
-        UltTTTMCTSConfig::optimized_v05_initial_phase(),
-        UltTTTHeuristicConfig::optimized_v05(),
+        UltTTTMCTSConfig::optimized_v06_initial_phase(),
+        UltTTTHeuristicConfig::optimized_v06(),
     );
     let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
     mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1);
@@ -93,7 +95,7 @@ fn main() {
     let mut solver = None;
     eprintln!("Starting pre-filling tree");
     loop {
-        match rx.try_recv() {
+        match rx.recv_timeout(time_out_rec_input) {
             Ok((opponent_row, opponent_col, iir)) => {
                 // codingame input received: opponent move or initial input
                 let time_elapsed = start.elapsed();
@@ -113,7 +115,7 @@ fn main() {
                         // set exploration boost with me as Second
                         mcts_ult_ttt
                             .mcts_config
-                            .optimized_v05_set_exploration_boost(TwoPlayer::Second);
+                            .optimized_v06_set_exploration_boost(TwoPlayer::Second);
                         // opponent made a move, increment turn counter
                         turn_counter += 1;
                         // opponent is start player
@@ -131,7 +133,7 @@ fn main() {
                         // set exploration boost with me as First
                         mcts_ult_ttt
                             .mcts_config
-                            .optimized_v05_set_exploration_boost(TwoPlayer::First);
+                            .optimized_v06_set_exploration_boost(TwoPlayer::First);
                     }
                 } else {
                     // successive turn
@@ -152,22 +154,25 @@ fn main() {
                 input_received = true;
                 instant_input_received = iir;
             }
-            Err(mpsc::TryRecvError::Empty) => {
+            Err(mpsc::RecvTimeoutError::Timeout) => {
                 // no new input received
                 let time_elapsed_since_start = start.elapsed();
                 if time_elapsed_since_start > time_out_codingame_input {
                     panic!("Timeout while waiting for codingame input");
                 }
-                // expand mcts tree until new input is received and
-                // time_out after received input is reached
-                if solver.is_none() {
+                // if no input has been received, expand mcts tree for some cycles
+                // if input has been received, expand until time for turn has been running out
+                let (instant_iterations, time_out_iterations) = if input_received {
+                    (instant_input_received, time_out)
+                } else {
+                    (Instant::now(), time_out_no_rec_iterations)
+                };
+                while solver.is_none() && instant_iterations.elapsed() < time_out_iterations {
                     solver = mcts_ult_ttt.iterate(&mut mcts_ult_ttt_tree, turn_counter);
                     number_of_iterations += 1;
-                } else {
-                    thread::sleep(Duration::from_millis(1));
                 }
                 // select move after given time_out
-                if input_received && instant_input_received.elapsed() > time_out {
+                if input_received {
                     turn_counter += 1;
                     // select my move and send it to codingame
                     let (selected_move, win_probability) =
@@ -177,6 +182,10 @@ fn main() {
                     let guaranteed_outcome = mcts_ult_ttt_tree.get_guaranteed_outcome();
                     // set root to my move; we expect to always find root, since we selected move from existing nodes
                     assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1));
+                    let prune_pred = |total_size: usize, size_from_root: usize| -> bool {
+                        total_size / size_from_root > 2
+                    };
+                    mcts_ult_ttt_tree.prune_to_root_if(prune_pred);
                     eprintln!(
                         "time from my perspective: {:?}\n\
                          total time of iterations: {:?}\n\
@@ -201,7 +210,7 @@ fn main() {
                     start = Instant::now();
                 }
             }
-            Err(mpsc::TryRecvError::Disconnected) => {
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
                 panic!("Codingame input thread disconnected");
             }
         }

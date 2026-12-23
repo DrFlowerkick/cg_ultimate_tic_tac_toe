@@ -12,7 +12,7 @@ pub mod ml_linfa;
 
 use my_lib::my_map_3x3::*;
 use my_lib::my_mcts::{
-    GamePlayer, HeuristicProgressiveWidening, MCTSGame, TwoPlayer, TwoPlayerOutcome, TwoPlayerScore,
+    HeuristicProgressiveWidening, MCTSGame, TwoPlayer, TwoPlayerOutcome, TwoPlayerScore,
 };
 use my_lib::my_tic_tac_toe::*;
 
@@ -104,10 +104,12 @@ impl UltTTT {
     }
     pub fn set_current_player(&mut self, player: TwoPlayer) {
         self.current_player = player;
+        // in Two Player game next player is previous player
+        self.previous_player = player.next_player();
     }
     pub fn next_player(&mut self) {
         self.previous_player = self.current_player;
-        self.current_player = self.current_player.next();
+        self.current_player = self.current_player.next_player();
     }
     fn get_cell_value(&self, cell: UltTTTMove) -> TicTacToeStatus {
         self.map
@@ -232,8 +234,8 @@ impl MCTSGame for UltTTTMCTSGame {
         if status == TicTacToeStatus::Tie {
             // game finished without direct winner
             // count for each player number of won squares; most squares won wins game
-            let my_squares = state.status_map.count_me_cells();
-            let opp_squares = state.status_map.count_opp_cells();
+            let my_squares = state.status_map.count_first_cells();
+            let opp_squares = state.status_map.count_second_cells();
             status = match my_squares.cmp(&opp_squares) {
                 Ordering::Greater => TicTacToeStatus::First,
                 Ordering::Less => TicTacToeStatus::Second,

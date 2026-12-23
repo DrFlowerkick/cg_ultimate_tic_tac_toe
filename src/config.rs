@@ -76,6 +76,45 @@ impl UltTTTMCTSConfig {
             }
         }
     }
+    pub fn optimized_v06() -> Self {
+        UltTTTMCTSConfig {
+            base_config: BaseConfig {
+                exploration_constant: 1.591,
+                exploration_boost: [(TwoPlayer::First, 0.659), (TwoPlayer::Second, 0.668)].into(),
+                progressive_widening_constant: 1.642,
+                progressive_widening_exponent: 0.396,
+                early_cut_off_depth: 10,
+            },
+        }
+    }
+    pub fn optimized_v06_initial_phase() -> Self {
+        let mut config = Self::optimized_v06();
+        config.base_config.exploration_boost.clear();
+        config
+    }
+    pub fn optimized_v06_set_exploration_boost(&mut self, my_playing_position: TwoPlayer) {
+        let config = Self::optimized_v06();
+        match my_playing_position {
+            TwoPlayer::First => {
+                self.base_config.exploration_boost = config.base_config.exploration_boost;
+            }
+            TwoPlayer::Second => {
+                // exploration boost in config is defined as
+                // me: First and opp: Second
+                // If my playing position is second, I have to switch the exploration boost parameters
+                let mut exploration_boost: HashMap<TwoPlayer, f32> = HashMap::new();
+                exploration_boost.insert(
+                    TwoPlayer::First,
+                    config.exploration_boost(TwoPlayer::Second),
+                );
+                exploration_boost.insert(
+                    TwoPlayer::Second,
+                    config.exploration_boost(TwoPlayer::First),
+                );
+                self.base_config.exploration_boost = exploration_boost;
+            }
+        }
+    }
 }
 
 impl Default for UltTTTMCTSConfig {
@@ -182,7 +221,7 @@ impl UltTTTHeuristicConfig {
                 progressive_widening_decay_rate: 0.823,
                 early_cut_off_lower_bound: 0.065,
                 early_cut_off_upper_bound: 0.942,
-                max_turn: Some(80),
+                max_turn: Some(5),
             },
             control_base_weight: 0.462,
             control_progress_offset: 0.294,
@@ -193,6 +232,28 @@ impl UltTTTHeuristicConfig {
             threat_steepness: 0.173,
             constraint_factor: 0.224,
             free_choice_constraint_factor: 1.590,
+            direct_loss_value: 0.0,
+        }
+    }
+    // 0.705,0.923,0.025,0.979,35.595,0.509,0.379,0.122,0.556,3.845,1.113,0.240,0.575,0.709,0.000
+    pub fn optimized_v06() -> Self {
+        UltTTTHeuristicConfig {
+            base_config: BaseHeuristicConfig {
+                progressive_widening_initial_threshold: 0.705,
+                progressive_widening_decay_rate: 0.923,
+                early_cut_off_lower_bound: 0.025,
+                early_cut_off_upper_bound: 0.979,
+                max_turn: Some(35),
+            },
+            control_base_weight: 0.509,
+            control_progress_offset: 0.379,
+            control_local_steepness: 0.122,
+            control_global_steepness: 0.556,
+            meta_cell_big_threat: 3.845,
+            meta_cell_small_threat: 1.113,
+            threat_steepness: 0.240,
+            constraint_factor: 0.575,
+            free_choice_constraint_factor: 0.709,
             direct_loss_value: 0.0,
         }
     }
