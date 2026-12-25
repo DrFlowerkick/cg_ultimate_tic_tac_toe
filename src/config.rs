@@ -76,13 +76,16 @@ impl UltTTTMCTSConfig {
             }
         }
     }
+
+    // v06: 1.461,0.751,0.832,3.451,0.374,10.000,0.775,0.800,0.000,0.947,46.801,0.599,0.340,0.070,0.101,3.105,0.788,0.138,1.139,1.853,0.000
+    // v06 score: 1.000 !
     pub fn optimized_v06() -> Self {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
-                exploration_constant: 1.591,
-                exploration_boost: [(TwoPlayer::First, 0.659), (TwoPlayer::Second, 0.668)].into(),
-                progressive_widening_constant: 1.642,
-                progressive_widening_exponent: 0.396,
+                exploration_constant: 1.461,
+                exploration_boost: [(TwoPlayer::First, 0.751), (TwoPlayer::Second, 0.832)].into(),
+                progressive_widening_constant: 3.451,
+                progressive_widening_exponent: 0.374,
                 early_cut_off_depth: 10,
             },
         }
@@ -221,7 +224,7 @@ impl UltTTTHeuristicConfig {
                 progressive_widening_decay_rate: 0.823,
                 early_cut_off_lower_bound: 0.065,
                 early_cut_off_upper_bound: 0.942,
-                max_turn: Some(5),
+                max_turn: None,
             },
             control_base_weight: 0.462,
             control_progress_offset: 0.294,
@@ -235,25 +238,27 @@ impl UltTTTHeuristicConfig {
             direct_loss_value: 0.0,
         }
     }
-    // 0.705,0.923,0.025,0.979,35.595,0.509,0.379,0.122,0.556,3.845,1.113,0.240,0.575,0.709,0.000
+
+    // v06: 1.461,0.751,0.832,3.451,0.374,10.000,0.775,0.800,0.000,0.947,46.801,0.599,0.340,0.070,0.101,3.105,0.788,0.138,1.139,1.853,0.000
+    // v06 score: 1.000 !
     pub fn optimized_v06() -> Self {
         UltTTTHeuristicConfig {
             base_config: BaseHeuristicConfig {
-                progressive_widening_initial_threshold: 0.705,
-                progressive_widening_decay_rate: 0.923,
-                early_cut_off_lower_bound: 0.025,
-                early_cut_off_upper_bound: 0.979,
-                max_turn: Some(35),
+                progressive_widening_initial_threshold: 0.775,
+                progressive_widening_decay_rate: 0.800,
+                early_cut_off_lower_bound: 0.000,
+                early_cut_off_upper_bound: 0.947,
+                max_turn: Some(47),
             },
-            control_base_weight: 0.509,
-            control_progress_offset: 0.379,
-            control_local_steepness: 0.122,
-            control_global_steepness: 0.556,
-            meta_cell_big_threat: 3.845,
-            meta_cell_small_threat: 1.113,
-            threat_steepness: 0.240,
-            constraint_factor: 0.575,
-            free_choice_constraint_factor: 0.709,
+            control_base_weight: 0.599,
+            control_progress_offset: 0.340,
+            control_local_steepness: 0.070,
+            control_global_steepness: 0.101,
+            meta_cell_big_threat: 3.105,
+            meta_cell_small_threat: 0.788,
+            threat_steepness: 0.138,
+            constraint_factor: 1.139,
+            free_choice_constraint_factor: 1.853,
             direct_loss_value: 0.0,
         }
     }
@@ -272,28 +277,13 @@ impl HeuristicConfig for UltTTTHeuristicConfig {
     fn early_cut_off_upper_bound(&self) -> f32 {
         self.base_config.early_cut_off_upper_bound
     }
+    fn max_turn(&self) -> Option<usize> {
+        self.base_config.max_turn
+    }
 }
 
 impl Default for UltTTTHeuristicConfig {
     fn default() -> Self {
-        UltTTTHeuristicConfig {
-            base_config: BaseHeuristicConfig {
-                progressive_widening_initial_threshold: 0.8,
-                progressive_widening_decay_rate: 0.95,
-                early_cut_off_lower_bound: 0.05,
-                early_cut_off_upper_bound: 0.95,
-                max_turn: None,
-            },
-            control_base_weight: 0.3,
-            control_progress_offset: 0.4,
-            control_local_steepness: 0.15,
-            control_global_steepness: 0.3,
-            meta_cell_big_threat: 3.0,
-            meta_cell_small_threat: 1.5,
-            threat_steepness: 0.5,
-            constraint_factor: 1.5,
-            free_choice_constraint_factor: 1.5,
-            direct_loss_value: 0.01,
-        }
+        Self::optimized_v06()
     }
 }

@@ -35,22 +35,6 @@ impl UltTTTHeuristic {
                         second: 1.0 - direct_loss_value,
                     });
                 }
-            }
-            TwoPlayer::Second => {
-                if !first_threats_of_mini_board.is_empty()
-                    && first_meta_threats.contains(&mini_board_index)
-                {
-                    // direct win for first
-                    return Err(TwoPlayerScore {
-                        first: 1.0 - direct_loss_value,
-                        second: direct_loss_value,
-                    });
-                }
-            }
-        }
-
-        match previous_player {
-            TwoPlayer::First => {
                 let first_threat_overlap_ratio =
                     UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         first_meta_threats,
@@ -62,6 +46,15 @@ impl UltTTTHeuristic {
                 ))
             }
             TwoPlayer::Second => {
+                if !first_threats_of_mini_board.is_empty()
+                    && first_meta_threats.contains(&mini_board_index)
+                {
+                    // direct win for first
+                    return Err(TwoPlayerScore {
+                        first: 1.0 - direct_loss_value,
+                        second: direct_loss_value,
+                    });
+                }
                 let second_threat_overlap_ratio =
                     UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         second_meta_threats,
@@ -87,7 +80,7 @@ impl UltTTTHeuristic {
             .count();
         num_previous_player_back_to_threat_line as f32 / current_player_threats.len() as f32
     }
-    pub fn normalized_tanh(first_score: f32, second_score: f32, steepness: f32) -> f32 {
+    fn normalized_tanh(first_score: f32, second_score: f32, steepness: f32) -> f32 {
         // tanh is in range [-1.0, 1.0]
         // so we normalize it to [0.0, 1.0]
         // use steepness to control the steepness of the tanh curve
@@ -178,57 +171,41 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                                 + heuristic_config.meta_cell_small_threat
                                     * num_second_meta_small_threats as f32;
                             // constraint factors
+                            let constraint_factor = match state.next_action_constraint {
+                                NextActionConstraint::MiniBoard(next_board)
+                                    if status_index == next_board =>
+                                {
+                                    Some(heuristic_config.constraint_factor)
+                                }
+                                NextActionConstraint::MiniBoard(_) => None,
+                                NextActionConstraint::None => {
+                                    Some(heuristic_config.free_choice_constraint_factor)
+                                }
+                                NextActionConstraint::Init => {
+                                    unreachable!("Init is reserved for initial tree root node.")
+                                }
+                            };
+
                             let (first_constraint_factor, second_constraint_factor) =
-                                match state.next_action_constraint {
-                                    NextActionConstraint::MiniBoard(next_board) => {
-                                        if status_index == next_board {
-                                            match UltTTTHeuristic::get_constraint_factors(
-                                                state.previous_player,
-                                                &first_threats,
-                                                &first_meta_threats,
-                                                &second_threats,
-                                                &second_meta_threats,
-                                                status_index,
-                                                heuristic_config.constraint_factor,
-                                                heuristic_config.direct_loss_value,
-                                            ) {
-                                                Ok((first_factor, second_factor)) => {
-                                                    (first_factor, second_factor)
-                                                }
-                                                Err(score) => {
-                                                    // direct win for next player
-                                                    return score;
-                                                }
-                                            }
-                                        } else {
-                                            // no constraint factors for other mini boards
-                                            (1.0, 1.0)
+                                match constraint_factor {
+                                    Some(factor) => match UltTTTHeuristic::get_constraint_factors(
+                                        state.previous_player,
+                                        &first_threats,
+                                        &first_meta_threats,
+                                        &second_threats,
+                                        &second_meta_threats,
+                                        status_index,
+                                        factor,
+                                        heuristic_config.direct_loss_value,
+                                    ) {
+                                        Ok((first_factor, second_factor)) => {
+                                            (first_factor, second_factor)
                                         }
-                                    }
-                                    NextActionConstraint::None => {
-                                        match UltTTTHeuristic::get_constraint_factors(
-                                            state.previous_player,
-                                            &first_threats,
-                                            &first_meta_threats,
-                                            &second_threats,
-                                            &second_meta_threats,
-                                            status_index,
-                                            heuristic_config.free_choice_constraint_factor,
-                                            heuristic_config.direct_loss_value,
-                                        ) {
-                                            Ok((first_factor, second_factor)) => {
-                                                (first_factor, second_factor)
-                                            }
-                                            Err(score) => {
-                                                // direct win for next player
-                                                return score;
-                                            }
-                                        }
-                                    }
-                                    NextActionConstraint::Init => {
-                                        unreachable!("Init is reserved for initial tree root node.")
-                                    }
+                                        Err(score) => return score,
+                                    },
+                                    None => (1.0, 1.0),
                                 };
+
                             first_threat_sum += first_constraint_factor
                                 * first_meta_factor
                                 * cell_weight

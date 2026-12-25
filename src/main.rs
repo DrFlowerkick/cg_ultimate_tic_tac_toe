@@ -23,7 +23,7 @@ macro_rules! parse_input {
 fn main() {
     let mut start = Instant::now();
     let time_out_first_turn = Duration::from_millis(990);
-    let time_out_successive_turns = Duration::from_millis(90);
+    let time_out_successive_turns = Duration::from_millis(80);
     let time_out_rec_input = Duration::from_millis(1);
     let time_out_no_rec_iterations = Duration::from_millis(10);
     let time_out_codingame_input = Duration::from_millis(60_000);
@@ -160,7 +160,7 @@ fn main() {
                 if time_elapsed_since_start > time_out_codingame_input {
                     panic!("Timeout while waiting for codingame input");
                 }
-                // if no input has been received, expand mcts tree for some cycles
+                // if no input has been received, expand mcts tree for a short time
                 // if input has been received, expand until time for turn has been running out
                 let (instant_iterations, time_out_iterations) = if input_received {
                     (instant_input_received, time_out)

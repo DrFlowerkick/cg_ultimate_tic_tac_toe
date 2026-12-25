@@ -135,22 +135,23 @@ pub type UltTTTMCTSTreeSecond =
 pub fn run_match(
     config: Config,
     heuristic_is_start_player: bool,
-) -> (f64, UltTTTMCTSTreeFirst, UltTTTMCTSTreeSecond) {
+) -> (f64, UltTTTMCTSTreeFirst, UltTTTMCTSTreeFirst) {
     // Initial config without exploration_boost
     let mut initial_config = config.mcts.clone();
     initial_config.base_config.exploration_boost =
         [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into();
 
+    // we use now full heuristic set as opponent (both players use UltTTTMCTSFirst)
     let mut first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(initial_config, config.heuristic);
     let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
     let mut first_ult_ttt_game_data = UltTTT::new();
     first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt_tree, 2);
     let mut first_time_out = TIME_OUT_FIRST_TURN;
-    let second_mcts_ult_ttt: UltTTTMCTSSecond = PlainMCTS::new(
-        UltTTTMCTSConfig::new_optimized(),
-        UltTTTHeuristicConfig::new_optimized(),
+    let second_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
+        UltTTTMCTSConfig::optimized_v05(),
+        UltTTTHeuristicConfig::optimized_v05(),
     );
-    let mut second_mcts_ult_ttt_tree: UltTTTMCTSTreeSecond = PlainTree::new(EXPECTED_NUM_NODES);
+    let mut second_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
     let mut second_ult_ttt_game_data = UltTTT::new();
     second_mcts_ult_ttt.set_root(&second_ult_ttt_game_data, &mut second_mcts_ult_ttt_tree, 2);
     let mut second_time_out = TIME_OUT_FIRST_TURN;

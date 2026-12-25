@@ -65,7 +65,7 @@ fn run() -> anyhow::Result<()> {
 
     println!("Collecting nodes of same tree level of second...");
     nodes_of_same_tree_level.clear();
-    collect_nodes_of_same_tree_level_second(&second, 0, 0, &mut nodes_of_same_tree_level);
+    collect_nodes_of_same_tree_level_first(&second, 0, 0, &mut nodes_of_same_tree_level);
 
     println!("Comparing node states of same tree level...");
     let mut number_of_duplicates_of_each_level: HashMap<usize, usize> = HashMap::new();
@@ -102,7 +102,7 @@ fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-fn collect_nodes_of_same_tree_level_first(
+pub fn collect_nodes_of_same_tree_level_first(
     mcts_tree: &UltTTTMCTSTreeFirst,
     index: usize,
     level: usize,
@@ -123,7 +123,7 @@ fn collect_nodes_of_same_tree_level_first(
     }
 }
 
-fn collect_nodes_of_same_tree_level_second(
+pub fn collect_nodes_of_same_tree_level_second(
     mcts_tree: &UltTTTMCTSTreeSecond,
     index: usize,
     level: usize,
