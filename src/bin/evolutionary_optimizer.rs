@@ -17,7 +17,7 @@ fn run() -> anyhow::Result<()> {
         console_format: LogFormat::PlainText,
         file_log: Some(FileLogConfig {
             directory: ".",
-            prefix: "evolutionary_optimizer_06_log".into(),
+            prefix: "evolutionary_optimizer_07_log".into(),
             format: LogFormat::Json,
         }),
     }
@@ -31,7 +31,7 @@ fn run() -> anyhow::Result<()> {
         .build_global()
         .unwrap();
 
-    let filename = "evolutionary_optimizer_results_06.csv";
+    let filename = "evolutionary_optimizer_results_07.csv";
     let population_size = 50;
     let param_bounds = Config::param_bounds();
     let population_saver = Some(PopulationSaver {

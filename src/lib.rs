@@ -6,9 +6,10 @@ pub use config::*;
 pub mod heuristic;
 pub use heuristic::*;
 
-pub mod utilities;
+pub mod simulation;
+pub use simulation::*;
 
-pub mod ml_linfa;
+pub mod utilities;
 
 use my_lib::my_map_3x3::*;
 use my_lib::my_mcts::{
@@ -20,6 +21,7 @@ use std::cmp::Ordering;
 use std::convert::TryFrom;
 use std::fmt::Display;
 use std::fmt::Write;
+use std::hash::Hash;
 
 #[derive(Copy, Clone, PartialEq, Default)]
 pub struct UltTTTMove {
@@ -83,13 +85,36 @@ pub enum NextActionConstraint {
     MiniBoard(CellIndex3x3),
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Copy, Clone, Default)]
 pub struct UltTTT {
     map: MyMap3x3<TicTacToeGameData>,
     status_map: TicTacToeGameData,
     next_action_constraint: NextActionConstraint,
     current_player: TwoPlayer,
     previous_player: TwoPlayer,
+    expected_score: TwoPlayerScore,
+}
+
+impl PartialEq for UltTTT {
+    fn eq(&self, other: &Self) -> bool {
+        self.map == other.map
+            && self.status_map == other.status_map
+            && self.next_action_constraint == other.next_action_constraint
+            && self.current_player == other.current_player
+            && self.previous_player == other.previous_player
+    }
+}
+
+impl Eq for UltTTT {}
+
+impl Hash for UltTTT {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.map.hash(state);
+        self.status_map.hash(state);
+        self.next_action_constraint.hash(state);
+        self.current_player.hash(state);
+        self.previous_player.hash(state);
+    }
 }
 
 impl UltTTT {
@@ -100,6 +125,7 @@ impl UltTTT {
             next_action_constraint: NextActionConstraint::Init,
             current_player: TwoPlayer::First,
             previous_player: TwoPlayer::Second,
+            expected_score: TwoPlayerScore::default(),
         }
     }
     pub fn set_current_player(&mut self, player: TwoPlayer) {

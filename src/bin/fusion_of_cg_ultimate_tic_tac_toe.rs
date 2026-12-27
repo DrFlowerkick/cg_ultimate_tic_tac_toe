@@ -42,29 +42,23 @@ fn main() {
         }
     });
     let expected_num_nodes = 400_000;
-    type UltTTTMCTS = TwoPlayerPlainMCTS<
-        UltTTTMCTSGame,
-        UltTTTHeuristic,
-        UltTTTMCTSConfig,
+    type UTM = TPPlainM<
+        UTMGame,
+        UTHeuristic,
+        UTMConfig,
         DynamicCWithExplorationBoost,
         HPWDefaultTTT,
-        HeuristicCutoff,
+        UTSimulationPolicy,
         MostVisitedAndMaxMean,
-        SolverBounds<UltTTTMCTSGame>,
+        SolverBounds<UTMGame>,
     >;
-    type UltTTTMCTSTree = PlainTree<
-        UltTTTMCTSGame,
-        UltTTTHeuristic,
-        UltTTTMCTS,
-        HybridWithScoreCache,
-        PlainTTHashMap<UltTTT>,
-    >;
-    let mut game_data = UltTTT::new();
-    let mut mcts_ult_ttt = UltTTTMCTS::new(
-        UltTTTMCTSConfig::optimized_v06_initial_phase(),
-        UltTTTHeuristicConfig::optimized_v06(),
+    type UTMTree = PlainTree<UTMGame, UTHeuristic, UTM, HybridWithScoreCache, PlainTTHashMap<UT>>;
+    let mut game_data = UT::new();
+    let mut mcts_ult_ttt = UTM::new(
+        UTMConfig::optimized_v06_initial_phase(),
+        UTHeuristicConfig::optimized_v06(),
     );
-    let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
+    let mut mcts_ult_ttt_tree = UTMTree::new(expected_num_nodes);
     mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1);
     let mut turn_counter = 0;
     let mut first_turn = true;
@@ -91,13 +85,11 @@ fn main() {
                         );
                         mcts_ult_ttt
                             .mcts_config
-                            .optimized_v06_set_exploration_boost(TwoPlayer::Second);
+                            .optimized_v06_set_eb(TP::S);
                         turn_counter += 1;
                         let opp_action = (opponent_col as u8, opponent_row as u8);
-                        game_data = UltTTTMCTSGame::apply_move(
-                            &game_data,
-                            &UltTTTMove::try_from(opp_action).unwrap(),
-                        );
+                        game_data =
+                            UTMGame::apply_move(&game_data, &UTMove::try_from(opp_action).unwrap());
                         if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1) {
                             eprintln!("Reset root of secondary_mcts_ult_ttt.");
                         }
@@ -105,16 +97,14 @@ fn main() {
                         eprintln!("I'm first player.");
                         mcts_ult_ttt
                             .mcts_config
-                            .optimized_v06_set_exploration_boost(TwoPlayer::First);
+                            .optimized_v06_set_eb(TP::F);
                     }
                 } else {
                     eprintln!("time from opp perspective: {:?}", time_elapsed);
                     turn_counter += 1;
                     let opp_action = (opponent_col as u8, opponent_row as u8);
-                    game_data = UltTTTMCTSGame::apply_move(
-                        &game_data,
-                        &UltTTTMove::try_from(opp_action).unwrap(),
-                    );
+                    game_data =
+                        UTMGame::apply_move(&game_data, &UTMove::try_from(opp_action).unwrap());
                     if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1) {
                         eprintln!("Reset root after opponent move in turn {}.", turn_counter);
                     }
@@ -141,7 +131,7 @@ fn main() {
                     turn_counter += 1;
                     let (selected_move, win_probability) =
                         mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
-                    game_data = UltTTTMCTSGame::apply_move(&game_data, selected_move);
+                    game_data = UTMGame::apply_move(&game_data, selected_move);
                     selected_move.execute_action();
                     let guaranteed_outcome = mcts_ult_ttt_tree.get_guaranteed_outcome();
                     assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1));
@@ -179,79 +169,78 @@ fn main() {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-struct UltTTTMCTSConfig {
-    base_config: BaseConfig<TwoPlayer>,
+struct UTMConfig {
+    base_config: BaseConfig<TP>,
 }
-impl UltTTTMCTSConfig {
+impl UTMConfig {
     fn optimized_v06() -> Self {
-        UltTTTMCTSConfig {
+        UTMConfig {
             base_config: BaseConfig {
-                exploration_constant: 1.461,
-                exploration_boost: [(TwoPlayer::First, 0.751), (TwoPlayer::Second, 0.832)].into(),
-                progressive_widening_constant: 3.451,
-                progressive_widening_exponent: 0.374,
-                early_cut_off_depth: 10,
+                ec: 1.461,
+                eb: [(TP::F, 0.751), (TP::S, 0.832)].into(),
+                pwc: 3.451,
+                pwe: 0.374,
+                ecot: 1,
+                ecod: 10,
             },
         }
     }
     fn optimized_v06_initial_phase() -> Self {
         let mut config = Self::optimized_v06();
-        config.base_config.exploration_boost.clear();
+        config.base_config.eb.clear();
         config
     }
-    fn optimized_v06_set_exploration_boost(&mut self, my_playing_position: TwoPlayer) {
+    fn optimized_v06_set_eb(&mut self, my_playing_position: TP) {
         let config = Self::optimized_v06();
         match my_playing_position {
-            TwoPlayer::First => {
-                self.base_config.exploration_boost = config.base_config.exploration_boost;
+            TP::F => {
+                self.base_config.eb = config.base_config.eb;
             }
-            TwoPlayer::Second => {
-                let mut exploration_boost: HashMap<TwoPlayer, f32> = HashMap::new();
-                exploration_boost.insert(
-                    TwoPlayer::First,
-                    config.exploration_boost(TwoPlayer::Second),
-                );
-                exploration_boost.insert(
-                    TwoPlayer::Second,
-                    config.exploration_boost(TwoPlayer::First),
-                );
-                self.base_config.exploration_boost = exploration_boost;
+            TP::S => {
+                let mut eb: HashMap<TP, f32> = HashMap::new();
+                eb.insert(TP::F, config.eb(TP::S));
+                eb.insert(TP::S, config.eb(TP::F));
+                self.base_config.eb = eb;
             }
         }
     }
 }
-impl Default for UltTTTMCTSConfig {
+impl Default for UTMConfig {
     fn default() -> Self {
-        UltTTTMCTSConfig {
+        UTMConfig {
             base_config: BaseConfig {
-                exploration_constant: 1.4,
-                exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
-                progressive_widening_constant: 2.0,
-                progressive_widening_exponent: 0.5,
-                early_cut_off_depth: 30,
+                ec: 1.4,
+                eb: [(TP::F, 1.0), (TP::S, 1.0)].into(),
+                pwc: 2.0,
+                pwe: 0.5,
+                ecot: 1,
+                ecod: 30,
             },
         }
     }
 }
-impl MCTSConfig<TwoPlayer> for UltTTTMCTSConfig {
-    fn exploration_constant(&self) -> f32 {
-        self.base_config.exploration_constant
+impl MConfig<TP> for UTMConfig {
+    fn ec(&self) -> f32 {
+        self.base_config.ec
     }
-    fn exploration_boost(&self, player: TwoPlayer) -> f32 {
-        self.base_config.exploration_boost(player)
+    fn eb(&self, player: TP) -> f32 {
+        self.base_config.eb(player)
     }
-    fn progressive_widening_constant(&self) -> f32 {
-        self.base_config.progressive_widening_constant
+    fn pwc(&self) -> f32 {
+        self.base_config.pwc
     }
-    fn progressive_widening_exponent(&self) -> f32 {
-        self.base_config.progressive_widening_exponent
+    fn pwe(&self) -> f32 {
+        self.base_config.pwe
     }
-    fn early_cut_off_depth(&self) -> usize {
-        self.base_config.early_cut_off_depth
+    fn ecot(&self) -> usize {
+        self.base_config.ecot
+    }
+    fn ecod(&self) -> usize {
+        self.base_config.ecod
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct UltTTTHeuristicConfig {
+struct UTHeuristicConfig {
     base_config: BaseHeuristicConfig,
     control_base_weight: f32,
     control_progress_offset: f32,
@@ -264,9 +253,9 @@ struct UltTTTHeuristicConfig {
     free_choice_constraint_factor: f32,
     direct_loss_value: f32,
 }
-impl UltTTTHeuristicConfig {
+impl UTHeuristicConfig {
     fn optimized_v06() -> Self {
-        UltTTTHeuristicConfig {
+        UTHeuristicConfig {
             base_config: BaseHeuristicConfig {
                 progressive_widening_initial_threshold: 0.775,
                 progressive_widening_decay_rate: 0.800,
@@ -287,7 +276,7 @@ impl UltTTTHeuristicConfig {
         }
     }
 }
-impl HeuristicConfig for UltTTTHeuristicConfig {
+impl HeuristicConfig for UTHeuristicConfig {
     fn progressive_widening_initial_threshold(&self) -> f32 {
         self.base_config.progressive_widening_initial_threshold
     }
@@ -304,17 +293,17 @@ impl HeuristicConfig for UltTTTHeuristicConfig {
         self.base_config.max_turn
     }
 }
-impl Default for UltTTTHeuristicConfig {
+impl Default for UTHeuristicConfig {
     fn default() -> Self {
         Self::optimized_v06()
     }
 }
 #[derive(Clone)]
-struct UltTTTHeuristic {}
+struct UTHeuristic {}
 #[allow(clippy::too_many_arguments)]
-impl UltTTTHeuristic {
+impl UTHeuristic {
     fn get_constraint_factors(
-        previous_player: TwoPlayer,
+        previous_player: TP,
         first_threats_of_mini_board: &HashSet<CellIndex3x3>,
         first_meta_threats: &HashSet<CellIndex3x3>,
         second_threats_of_mini_board: &HashSet<CellIndex3x3>,
@@ -322,19 +311,19 @@ impl UltTTTHeuristic {
         mini_board_index: CellIndex3x3,
         constraint_factor: f32,
         direct_loss_value: f32,
-    ) -> Result<(f32, f32), TwoPlayerScore> {
+    ) -> Result<(f32, f32), TPScore> {
         match previous_player {
-            TwoPlayer::First => {
+            TP::F => {
                 if !second_threats_of_mini_board.is_empty()
                     && second_meta_threats.contains(&mini_board_index)
                 {
-                    return Err(TwoPlayerScore {
+                    return Err(TPScore {
                         first: direct_loss_value,
                         second: 1.0 - direct_loss_value,
                     });
                 }
                 let first_threat_overlap_ratio =
-                    UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
+                    UTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         first_meta_threats,
                         second_threats_of_mini_board,
                     );
@@ -343,17 +332,17 @@ impl UltTTTHeuristic {
                     1.0 + (1.0 - first_threat_overlap_ratio) * constraint_factor,
                 ))
             }
-            TwoPlayer::Second => {
+            TP::S => {
                 if !first_threats_of_mini_board.is_empty()
                     && first_meta_threats.contains(&mini_board_index)
                 {
-                    return Err(TwoPlayerScore {
+                    return Err(TPScore {
                         first: 1.0 - direct_loss_value,
                         second: direct_loss_value,
                     });
                 }
                 let second_threat_overlap_ratio =
-                    UltTTTHeuristic::get_threat_overlap_ratio_for_previous_player(
+                    UTHeuristic::get_threat_overlap_ratio_for_previous_player(
                         second_meta_threats,
                         first_threats_of_mini_board,
                     );
@@ -381,19 +370,19 @@ impl UltTTTHeuristic {
         (delta_score.tanh() + 1.0) / 2.0
     }
 }
-impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
-    type Config = UltTTTHeuristicConfig;
+impl Heuristic<UTMGame, TPScore> for UTHeuristic {
+    type Config = UTHeuristicConfig;
     fn evaluate_state(
-        state: &<UltTTTMCTSGame as MCTSGame>::State,
-        heuristic_config: &Self::Config,
-    ) -> TwoPlayerScore {
-        let score = match UltTTTMCTSGame::evaluate(state) {
+        state: &<UTMGame as MGame>::State,
+        _heuristic_config: &Self::Config,
+    ) -> TPScore {
+        state.expected_score
+    }
+    fn update_state(state: &mut <UTMGame as MGame>::State, heuristic_config: &Self::Config) {
+        let score = match UTMGame::evaluate(state) {
             Some(value) => {
-                let score = TwoPlayerScore::from(value);
-                <TwoPlayerScore as SimulationScore<UltTTTMCTSGame>>::get_player_score(
-                    &score,
-                    TwoPlayer::First,
-                )
+                let score = TPScore::from(value);
+                <TPScore as SimulationScore<UTMGame>>::get_player_score(&score, TP::F)
             }
             None => {
                 let mut first_control_sum = 0.0;
@@ -406,16 +395,16 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                         TicTacToeStatus::Tie => {
                             continue;
                         }
-                        TicTacToeStatus::First => {
+                        TicTacToeStatus::F => {
                             first_control_sum += status_index.cell_weight();
                         }
-                        TicTacToeStatus::Second => {
+                        TicTacToeStatus::S => {
                             second_control_sum += status_index.cell_weight();
                         }
                         TicTacToeStatus::Vacant => {
                             let (first_control, second_control) =
                                 state.map.get_cell(status_index).get_board_control();
-                            let first_control_score = UltTTTHeuristic::normalized_tanh(
+                            let first_control_score = UTHeuristic::normalized_tanh(
                                 first_control,
                                 second_control,
                                 heuristic_config.control_local_steepness,
@@ -458,7 +447,7 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                             };
                             let (first_constraint_factor, second_constraint_factor) =
                                 match constraint_factor {
-                                    Some(factor) => match UltTTTHeuristic::get_constraint_factors(
+                                    Some(factor) => match UTHeuristic::get_constraint_factors(
                                         state.previous_player,
                                         &first_threats,
                                         &first_meta_threats,
@@ -471,7 +460,10 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                                         Ok((first_factor, second_factor)) => {
                                             (first_factor, second_factor)
                                         }
-                                        Err(score) => return score,
+                                        Err(score) => {
+                                            state.expected_score = score;
+                                            return;
+                                        }
                                     },
                                     None => (1.0, 1.0),
                                 };
@@ -492,55 +484,95 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                     + heuristic_config.control_progress_offset * progress;
                 let threat_weight = 1.0 - control_weight;
                 control_weight
-                    * UltTTTHeuristic::normalized_tanh(
+                    * UTHeuristic::normalized_tanh(
                         first_control_sum,
                         second_control_sum,
                         heuristic_config.control_global_steepness,
                     )
                     + threat_weight
-                        * UltTTTHeuristic::normalized_tanh(
+                        * UTHeuristic::normalized_tanh(
                             first_threat_sum,
                             second_threat_sum,
                             heuristic_config.threat_steepness,
                         )
             }
         };
-        TwoPlayerScore {
+        state.expected_score = TPScore {
             first: score,
             second: 1.0 - score,
-        }
+        };
     }
-    fn evaluate_move(
-        state: &<UltTTTMCTSGame as MCTSGame>::State,
-        mv: &<UltTTTMCTSGame as MCTSGame>::Move,
-        heuristic_config: &Self::Config,
-    ) -> TwoPlayerScore {
-        let new_state = UltTTTMCTSGame::apply_move(state, mv);
-        UltTTTHeuristic::evaluate_state(&new_state, heuristic_config)
+}
+#[derive(Clone)]
+struct UTSimulationPolicy;
+impl<G, S, H, Config> SimulationPolicy<G, S, H, Config> for UTSimulationPolicy
+where
+    G: MGame,
+    S: SimulationScore<G>,
+    H: Heuristic<G, S>,
+    Config: MConfig<G::Player>,
+{
+    fn should_cutoff(
+        current_turn: usize,
+        state: &G::State,
+        depth: usize,
+        mcts_config: &Config,
+        heuristic_config: &H::Config,
+    ) -> Option<S> {
+        <HeuristicCutoff as SimulationPolicy<G, S, H, Config>>::should_cutoff(
+            current_turn,
+            state,
+            depth,
+            mcts_config,
+            heuristic_config,
+        )
+    }
+    fn select_object(
+        current_turn: usize,
+        state: &G::State,
+        depth: usize,
+        mcts_config: &Config,
+        heuristic_config: &H::Config,
+    ) -> MObject<G> {
+        if let MObject::Move(mv) =
+            <HeuristicCutoff as SimulationPolicy<G, S, H, Config>>::select_object(
+                current_turn,
+                state,
+                depth,
+                mcts_config,
+                heuristic_config,
+            )
+        {
+            let mut next_state = G::apply_move(state, &mv);
+            H::update_state(&mut next_state, heuristic_config);
+            MObject::State(mv, next_state)
+        } else {
+            MObject::None
+        }
     }
 }
 use std::cmp::Ordering;
 use std::fmt::Write;
 #[derive(Copy, Clone, PartialEq, Default)]
-struct UltTTTMove {
+struct UTMove {
     status_index: CellIndex3x3,
     mini_board_index: CellIndex3x3,
 }
-impl TryFrom<(u8, u8)> for UltTTTMove {
+impl TryFrom<(u8, u8)> for UTMove {
     type Error = ();
     fn try_from(cg_coordinates: (u8, u8)) -> Result<Self, Self::Error> {
         let x_status = cg_coordinates.0 / 3;
         let y_status = cg_coordinates.1 / 3;
         let x_mini_board = cg_coordinates.0 % 3;
         let y_mini_board = cg_coordinates.1 % 3;
-        Ok(UltTTTMove {
+        Ok(UTMove {
             status_index: CellIndex3x3::try_from((x_status, y_status))?,
             mini_board_index: CellIndex3x3::try_from((x_mini_board, y_mini_board))?,
         })
     }
 }
-impl From<UltTTTMove> for (u8, u8) {
-    fn from(player_move: UltTTTMove) -> (u8, u8) {
+impl From<UTMove> for (u8, u8) {
+    fn from(player_move: UTMove) -> (u8, u8) {
         let (x_status, y_status) = player_move.status_index.into();
         let (x_mini_board, y_mini_board) = player_move.mini_board_index.into();
         let x = x_status * 3 + x_mini_board;
@@ -548,14 +580,14 @@ impl From<UltTTTMove> for (u8, u8) {
         (x, y)
     }
 }
-impl UltTTTMove {
+impl UTMove {
     fn valid_move(
         status_index: CellIndex3x3,
         mini_board_index: CellIndex3x3,
         cell_value: &TicTacToeStatus,
-    ) -> Option<UltTTTMove> {
+    ) -> Option<UTMove> {
         match cell_value {
-            TicTacToeStatus::Vacant => Some(UltTTTMove {
+            TicTacToeStatus::Vacant => Some(UTMove {
                 status_index,
                 mini_board_index,
             }),
@@ -577,22 +609,43 @@ enum NextActionConstraint {
     None,
     MiniBoard(CellIndex3x3),
 }
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
-struct UltTTT {
+#[derive(Copy, Clone, Default)]
+struct UT {
     map: MyMap3x3<TicTacToeGameData>,
     status_map: TicTacToeGameData,
     next_action_constraint: NextActionConstraint,
-    current_player: TwoPlayer,
-    previous_player: TwoPlayer,
+    current_player: TP,
+    previous_player: TP,
+    expected_score: TPScore,
 }
-impl UltTTT {
+impl PartialEq for UT {
+    fn eq(&self, other: &Self) -> bool {
+        self.map == other.map
+            && self.status_map == other.status_map
+            && self.next_action_constraint == other.next_action_constraint
+            && self.current_player == other.current_player
+            && self.previous_player == other.previous_player
+    }
+}
+impl Eq for UT {}
+impl Hash for UT {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.map.hash(state);
+        self.status_map.hash(state);
+        self.next_action_constraint.hash(state);
+        self.current_player.hash(state);
+        self.previous_player.hash(state);
+    }
+}
+impl UT {
     fn new() -> Self {
-        UltTTT {
+        UT {
             map: MyMap3x3::new(),
             status_map: TicTacToeGameData::new(),
             next_action_constraint: NextActionConstraint::Init,
-            current_player: TwoPlayer::First,
-            previous_player: TwoPlayer::Second,
+            current_player: TP::F,
+            previous_player: TP::S,
+            expected_score: TPScore::default(),
         }
     }
     fn next_player(&mut self) {
@@ -600,15 +653,14 @@ impl UltTTT {
         self.current_player = self.current_player.next_player();
     }
 }
-type HPWDefaultTTT =
-    HeuristicProgressiveWidening<UltTTTMCTSGame, TwoPlayerScore, UltTTTHeuristic, UltTTTMCTSConfig>;
+type HPWDefaultTTT = HeuristicProgressiveWidening<UTMGame, TPScore, UTHeuristic, UTMConfig>;
 #[derive(Debug, Clone, PartialEq)]
-struct UltTTTMCTSGame {}
-impl MCTSGame for UltTTTMCTSGame {
-    type State = UltTTT;
-    type Move = UltTTTMove;
-    type Player = TwoPlayer;
-    type Outcome = TwoPlayerOutcome;
+struct UTMGame {}
+impl MGame for UTMGame {
+    type State = UT;
+    type Move = UTMove;
+    type Player = TP;
+    type Outcome = TPOutcome;
     fn available_moves<'a>(state: &'a Self::State) -> Box<dyn Iterator<Item = Self::Move> + 'a> {
         match state.next_action_constraint {
             NextActionConstraint::Init => Box::new(
@@ -616,14 +668,14 @@ impl MCTSGame for UltTTTMCTSGame {
                     .map
                     .get_cell(CellIndex3x3::MM)
                     .iter_map()
-                    .filter_map(|(i, c)| UltTTTMove::valid_move(CellIndex3x3::MM, i, c)),
+                    .filter_map(|(i, c)| UTMove::valid_move(CellIndex3x3::MM, i, c)),
             ),
             NextActionConstraint::MiniBoard(constraint) => Box::new(
                 state
                     .map
                     .get_cell(constraint)
                     .iter_map()
-                    .filter_map(move |(i, c)| UltTTTMove::valid_move(constraint, i, c)),
+                    .filter_map(move |(i, c)| UTMove::valid_move(constraint, i, c)),
             ),
             NextActionConstraint::None => Box::new(
                 state
@@ -638,7 +690,7 @@ impl MCTSGame for UltTTTMCTSGame {
                             .map
                             .get_cell(status_cell)
                             .iter_map()
-                            .filter_map(move |(i, c)| UltTTTMove::valid_move(status_cell, i, c))
+                            .filter_map(move |(i, c)| UTMove::valid_move(status_cell, i, c))
                     }),
             ),
         }
@@ -646,8 +698,8 @@ impl MCTSGame for UltTTTMCTSGame {
     fn apply_move(state: &Self::State, mv: &Self::Move) -> Self::State {
         let mut new_state = *state;
         let status = match state.current_player {
-            TwoPlayer::First => TicTacToeStatus::First,
-            TwoPlayer::Second => TicTacToeStatus::Second,
+            TP::F => TicTacToeStatus::F,
+            TP::S => TicTacToeStatus::S,
         };
         new_state
             .map
@@ -675,17 +727,17 @@ impl MCTSGame for UltTTTMCTSGame {
             let my_squares = state.status_map.count_first_cells();
             let opp_squares = state.status_map.count_second_cells();
             status = match my_squares.cmp(&opp_squares) {
-                Ordering::Greater => TicTacToeStatus::First,
-                Ordering::Less => TicTacToeStatus::Second,
+                Ordering::Greater => TicTacToeStatus::F,
+                Ordering::Less => TicTacToeStatus::S,
                 Ordering::Equal => TicTacToeStatus::Tie,
             };
         }
         status.evaluate()
     }
-    fn current_player(state: &Self::State) -> TwoPlayer {
+    fn current_player(state: &Self::State) -> TP {
         state.current_player
     }
-    fn previous_player(state: &Self::State) -> TwoPlayer {
+    fn previous_player(state: &Self::State) -> TP {
         state.previous_player
     }
 }
@@ -799,38 +851,43 @@ impl<T: Default + Clone + Copy> MyMap3x3<T> {
 use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq)]
 struct BaseConfig<Player: GamePlayer> {
-    exploration_constant: f32,
-    exploration_boost: HashMap<Player, f32>,
-    progressive_widening_constant: f32,
-    progressive_widening_exponent: f32,
-    early_cut_off_depth: usize,
+    ec: f32,
+    eb: HashMap<Player, f32>,
+    pwc: f32,
+    pwe: f32,
+    ecot: usize,
+    ecod: usize,
 }
 impl<Player: GamePlayer> Default for BaseConfig<Player> {
     fn default() -> Self {
         BaseConfig {
-            exploration_constant: 1.40,
-            exploration_boost: HashMap::new(),
-            progressive_widening_constant: 2.0,
-            progressive_widening_exponent: 0.5,
-            early_cut_off_depth: 20,
+            ec: 1.40,
+            eb: HashMap::new(),
+            pwc: 2.0,
+            pwe: 0.5,
+            ecot: 1,
+            ecod: 20,
         }
     }
 }
-impl<Player: GamePlayer> MCTSConfig<Player> for BaseConfig<Player> {
-    fn exploration_constant(&self) -> f32 {
-        self.exploration_constant
+impl<Player: GamePlayer> MConfig<Player> for BaseConfig<Player> {
+    fn ec(&self) -> f32 {
+        self.ec
     }
-    fn exploration_boost(&self, player: Player) -> f32 {
-        self.exploration_boost.get(&player).cloned().unwrap_or(1.0)
+    fn eb(&self, player: Player) -> f32 {
+        self.eb.get(&player).cloned().unwrap_or(1.0)
     }
-    fn progressive_widening_constant(&self) -> f32 {
-        self.progressive_widening_constant
+    fn pwc(&self) -> f32 {
+        self.pwc
     }
-    fn progressive_widening_exponent(&self) -> f32 {
-        self.progressive_widening_exponent
+    fn pwe(&self) -> f32 {
+        self.pwe
     }
-    fn early_cut_off_depth(&self) -> usize {
-        self.early_cut_off_depth
+    fn ecot(&self) -> usize {
+        self.ecot
+    }
+    fn ecod(&self) -> usize {
+        self.ecod
     }
 }
 use rand::prelude::SliceRandom;
@@ -838,41 +895,41 @@ use rand::rng;
 #[derive(Clone)]
 struct HeuristicProgressiveWidening<G, S, H, Config>
 where
-    G: MCTSGame,
+    G: MGame,
     S: SimulationScore<G>,
     H: Heuristic<G, S>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
-    unexpanded_moves: Option<Vec<(f32, G::Move)>>,
+    unexpanded_objects: Option<Vec<(f32, MObject<G>)>>,
     phantom: std::marker::PhantomData<(S, H, Config)>,
 }
 impl<G, S, H, Config> Default for HeuristicProgressiveWidening<G, S, H, Config>
 where
-    G: MCTSGame,
+    G: MGame,
     S: SimulationScore<G>,
     H: Heuristic<G, S>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
     fn default() -> Self {
         Self {
-            unexpanded_moves: None,
+            unexpanded_objects: None,
             phantom: std::marker::PhantomData,
         }
     }
 }
 impl<G, S, H, Config> HeuristicProgressiveWidening<G, S, H, Config>
 where
-    G: MCTSGame,
+    G: MGame,
     S: SimulationScore<G>,
     H: Heuristic<G, S>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
     fn allowed_children(visits: usize, mcts_config: &Config) -> usize {
         if visits == 0 {
             1
         } else {
-            (mcts_config.progressive_widening_constant()
-                * (visits as f32).powf(mcts_config.progressive_widening_exponent()))
+            (mcts_config.pwc()
+                * (visits as f32).powf(mcts_config.pwe()))
             .floor() as usize
         }
     }
@@ -886,10 +943,10 @@ where
 impl<G, S, H, Config> ExpansionPolicy<G, S, H, Config>
     for HeuristicProgressiveWidening<G, S, H, Config>
 where
-    G: MCTSGame,
+    G: MGame,
     S: SimulationScore<G>,
     H: Heuristic<G, S>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
     fn should_expand(
         &self,
@@ -899,16 +956,16 @@ where
         heuristic_config: &H::Config,
     ) -> bool {
         let threshold = Self::threshold(visits, heuristic_config);
-        if let Some(moves) = &self.unexpanded_moves
+        if let Some(states) = &self.unexpanded_objects
             && num_children < Self::allowed_children(visits, mcts_config)
-            && moves.iter().any(|(score, _)| *score >= threshold)
+            && states.iter().any(|(score, _)| *score >= threshold)
         {
             true
         } else {
             false
         }
     }
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         current_turn: usize,
         state: &G::State,
@@ -917,57 +974,62 @@ where
         force: bool,
         mcts_config: &Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move> {
+    ) -> MObject<G> {
         if let Some(max_turn) = heuristic_config.max_turn()
             && current_turn > max_turn
         {
-            if let Some(moves) = &mut self.unexpanded_moves {
+            if let Some(states) = &mut self.unexpanded_objects {
                 if force || num_children < Self::allowed_children(visits, mcts_config) {
-                    moves.pop().map(|(_, m)| m)
+                    states.pop().map(|(_, o)| o).unwrap_or(MObject::None)
                 } else {
-                    None
+                    MObject::None
                 }
             } else {
-                let mut moves = G::available_moves(state)
-                    .map(|mv| (0.0, mv))
+                let mut objects = G::available_moves(state)
+                    .map(|mv| (0.0, MObject::Move(mv)))
                     .collect::<Vec<_>>();
-                moves.shuffle(&mut rng());
-                let mv = moves.pop().map(|(_, mv)| mv);
-                self.unexpanded_moves = Some(moves);
+                objects.shuffle(&mut rng());
+                let mv = objects.pop().map(|(_, mv)| mv).unwrap_or(MObject::None);
+                self.unexpanded_objects = Some(objects);
                 mv
             }
-        } else if let Some(moves) = &mut self.unexpanded_moves {
+        } else if let Some(objects) = &mut self.unexpanded_objects {
             let threshold = Self::threshold(visits, heuristic_config);
             if force
                 || (num_children < Self::allowed_children(visits, mcts_config)
-                    && moves.iter().any(|(score, _)| *score >= threshold))
+                    && objects.iter().any(|(score, _)| *score >= threshold))
             {
-                moves.pop().map(|(_, m)| m)
+                objects.pop().map(|(_, m)| m).unwrap_or(MObject::None)
             } else {
-                None
+                MObject::None
             }
         } else {
-            let mut heuristic_moves = G::available_moves(state)
+            let mut heuristic_states = G::available_moves(state)
                 .map(|mv| {
+                    let mut new_state = G::apply_move(state, &mv);
+                    H::update_state(&mut new_state, heuristic_config);
                     (
-                        H::evaluate_move(state, &mv, heuristic_config)
+                        H::evaluate_state(state, heuristic_config)
                             .get_player_score(G::current_player(state)),
-                        mv,
+                        MObject::State(mv, new_state),
                     )
                 })
                 .collect::<Vec<_>>();
-            heuristic_moves.shuffle(&mut rng());
-            heuristic_moves.sort_unstable_by(|a, b| {
+            heuristic_states.shuffle(&mut rng());
+            heuristic_states.sort_unstable_by(|a, b| {
                 a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal)
             });
-            let mv = heuristic_moves.pop().map(|(_, m)| m);
-            self.unexpanded_moves = Some(heuristic_moves);
-            mv
+            let state = heuristic_states
+                .pop()
+                .map(|(_, m)| m)
+                .unwrap_or(MObject::None);
+            self.unexpanded_objects = Some(heuristic_states);
+            state
         }
     }
     fn is_fully_expanded(&self) -> bool {
-        if let Some(moves) = &self.unexpanded_moves {
-            moves.is_empty()
+        if let Some(objects) = &self.unexpanded_objects {
+            objects.is_empty()
         } else {
             false
         }
@@ -977,7 +1039,7 @@ where
 struct MostVisitedAndMaxMean;
 impl<G> SelectMovePolicy<G> for MostVisitedAndMaxMean
 where
-    G: MCTSGame,
+    G: MGame,
 {
     fn select<'a, I>(c: I) -> Option<(&'a G::Move, f32)>
     where
@@ -998,10 +1060,10 @@ where
 struct HeuristicCutoff {}
 impl<G, S, H, Config> SimulationPolicy<G, S, H, Config> for HeuristicCutoff
 where
-    G: MCTSGame,
+    G: MGame,
     S: SimulationScore<G>,
     H: Heuristic<G, S>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
     fn should_cutoff(
         current_turn: usize,
@@ -1010,60 +1072,64 @@ where
         mcts_config: &Config,
         heuristic_config: &H::Config,
     ) -> Option<S> {
-        if let Some(max_turn) = heuristic_config.max_turn()
-            && current_turn > max_turn
-        {
-            None
-        } else {
-            let heuristic = H::evaluate_state(state, heuristic_config);
-            let previous_player_score = heuristic.get_player_score(G::previous_player(state));
-            if depth >= mcts_config.early_cut_off_depth()
-                || previous_player_score <= heuristic_config.early_cut_off_lower_bound()
-                || previous_player_score >= heuristic_config.early_cut_off_upper_bound()
+        if depth.is_multiple_of(mcts_config.ecot().min(1)) {
+            if let Some(max_turn) = heuristic_config.max_turn()
+                && current_turn > max_turn
             {
-                Some(heuristic)
-            } else {
                 None
+            } else {
+                let heuristic = H::evaluate_state(state, heuristic_config);
+                let previous_player_score = heuristic.get_player_score(G::previous_player(state));
+                if depth >= mcts_config.ecod()
+                    || previous_player_score <= heuristic_config.early_cut_off_lower_bound()
+                    || previous_player_score >= heuristic_config.early_cut_off_upper_bound()
+                {
+                    Some(heuristic)
+                } else {
+                    None
+                }
             }
+        } else {
+            None
         }
     }
 }
 #[derive(Debug, Clone, Copy)]
-struct TwoPlayerScore {
+struct TPScore {
     first: f32,
     second: f32,
 }
-impl Default for TwoPlayerScore {
+impl Default for TPScore {
     fn default() -> Self {
-        TwoPlayerScore {
+        TPScore {
             first: 0.5,
             second: 0.5,
         }
     }
 }
-impl From<TwoPlayerOutcome> for TwoPlayerScore {
-    fn from(value: TwoPlayerOutcome) -> Self {
+impl From<TPOutcome> for TPScore {
+    fn from(value: TPOutcome) -> Self {
         match value {
-            TwoPlayerOutcome::Draw => TwoPlayerScore::default(),
-            TwoPlayerOutcome::FirstIsWinner => TwoPlayerScore {
+            TPOutcome::Draw => TPScore::default(),
+            TPOutcome::FIsWinner => TPScore {
                 first: 1.0,
                 second: 0.0,
             },
-            TwoPlayerOutcome::SecondIsWinner => TwoPlayerScore {
+            TPOutcome::SIsWinner => TPScore {
                 first: 0.0,
                 second: 1.0,
             },
         }
     }
 }
-impl<G> SimulationScore<G> for TwoPlayerScore
+impl<G> SimulationScore<G> for TPScore
 where
-    G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>,
+    G: MGame<Player = TP, Outcome = TPOutcome>,
 {
     fn get_player_score(&self, player: G::Player) -> f32 {
         match player {
-            TwoPlayer::First => self.first,
-            TwoPlayer::Second => self.second,
+            TP::F => self.first,
+            TP::S => self.second,
         }
     }
 }
@@ -1085,12 +1151,12 @@ impl Neg for WinDrawLoss {
     }
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct SolverBounds<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> {
+struct SolverBounds<G: MGame<Player = TP, Outcome = TPOutcome>> {
     pessimistic: WinDrawLoss,
     optimistic: WinDrawLoss,
     phantom: std::marker::PhantomData<G>,
 }
-impl<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> Default for SolverBounds<G> {
+impl<G: MGame<Player = TP, Outcome = TPOutcome>> Default for SolverBounds<G> {
     fn default() -> Self {
         Self {
             pessimistic: WinDrawLoss::Loss,
@@ -1099,7 +1165,7 @@ impl<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> Default for So
         }
     }
 }
-impl<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> SolverBounds<G> {
+impl<G: MGame<Player = TP, Outcome = TPOutcome>> SolverBounds<G> {
     fn best_for_parent(&self) -> WinDrawLoss {
         -self.pessimistic
     }
@@ -1107,22 +1173,18 @@ impl<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> SolverBounds<G
         -self.optimistic
     }
 }
-impl<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> SolverPolicy<G>
-    for SolverBounds<G>
-{
+impl<G: MGame<Player = TP, Outcome = TPOutcome>> SolverPolicy<G> for SolverBounds<G> {
     fn set_outcome(&mut self, outcome: G::Outcome, current_player: G::Player) {
         match (outcome, current_player) {
-            (TwoPlayerOutcome::Draw, _) => {
+            (TPOutcome::Draw, _) => {
                 self.pessimistic = WinDrawLoss::Draw;
                 self.optimistic = WinDrawLoss::Draw;
             }
-            (TwoPlayerOutcome::FirstIsWinner, TwoPlayer::First)
-            | (TwoPlayerOutcome::SecondIsWinner, TwoPlayer::Second) => {
+            (TPOutcome::FIsWinner, TP::F) | (TPOutcome::SIsWinner, TP::S) => {
                 self.pessimistic = WinDrawLoss::Win;
                 self.optimistic = WinDrawLoss::Win;
             }
-            (TwoPlayerOutcome::SecondIsWinner, TwoPlayer::First)
-            | (TwoPlayerOutcome::FirstIsWinner, TwoPlayer::Second) => {
+            (TPOutcome::SIsWinner, TP::F) | (TPOutcome::FIsWinner, TP::S) => {
                 self.pessimistic = WinDrawLoss::Loss;
                 self.optimistic = WinDrawLoss::Loss;
             }
@@ -1161,13 +1223,9 @@ impl<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> SolverPolicy<G
     }
     fn get_guaranteed_outcome(&self, current_player: G::Player) -> Option<G::Outcome> {
         Some(match (self.pessimistic, current_player) {
-            (WinDrawLoss::Draw, _) => TwoPlayerOutcome::Draw,
-            (WinDrawLoss::Win, TwoPlayer::First) | (WinDrawLoss::Loss, TwoPlayer::Second) => {
-                TwoPlayerOutcome::FirstIsWinner
-            }
-            (WinDrawLoss::Win, TwoPlayer::Second) | (WinDrawLoss::Loss, TwoPlayer::First) => {
-                TwoPlayerOutcome::SecondIsWinner
-            }
+            (WinDrawLoss::Draw, _) => TPOutcome::Draw,
+            (WinDrawLoss::Win, TP::F) | (WinDrawLoss::Loss, TP::S) => TPOutcome::FIsWinner,
+            (WinDrawLoss::Win, TP::S) | (WinDrawLoss::Loss, TP::F) => TPOutcome::SIsWinner,
         })
     }
     fn filter_select_move(&self, child: &Self) -> bool {
@@ -1180,8 +1238,8 @@ impl<G: MCTSGame<Player = TwoPlayer, Outcome = TwoPlayerOutcome>> SolverPolicy<G
 struct DynamicCWithExplorationBoost {}
 impl<G, Config> UCTPolicy<G, Config> for DynamicCWithExplorationBoost
 where
-    G: MCTSGame,
-    Config: MCTSConfig<G::Player>,
+    G: MGame,
+    Config: MConfig<G::Player>,
 {
     fn exploration_score(
         visits: usize,
@@ -1192,33 +1250,33 @@ where
         if visits == 0 {
             return f32::INFINITY;
         }
-        let factor = mcts_config.exploration_boost(acting_player);
+        let factor = mcts_config.eb(acting_player);
         let dynamic_c =
-            mcts_config.exploration_constant() * factor / (1.0 + (visits as f32).sqrt());
+            mcts_config.ec() * factor / (1.0 + (visits as f32).sqrt());
         dynamic_c * ((parent_visits as f32).ln() / visits as f32).sqrt()
     }
 }
 #[derive(Debug, Clone, Copy)]
-enum TwoPlayerOutcome {
-    FirstIsWinner,
-    SecondIsWinner,
+enum TPOutcome {
+    FIsWinner,
+    SIsWinner,
     Draw,
 }
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
-enum TwoPlayer {
+enum TP {
     #[default]
-    First,
-    Second,
+    F,
+    S,
 }
-impl TwoPlayer {
+impl TP {
     fn next_player(&self) -> Self {
         match self {
-            TwoPlayer::First => TwoPlayer::Second,
-            TwoPlayer::Second => TwoPlayer::First,
+            TP::F => TP::S,
+            TP::S => TP::F,
         }
     }
 }
-impl GamePlayer for TwoPlayer {}
+impl GamePlayer for TP {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct BaseHeuristicConfig {
     progressive_widening_initial_threshold: f32,
@@ -1286,20 +1344,20 @@ where
 #[derive(Clone)]
 struct BaseEdge<G, H, A, UC>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     UC: UCTCache<G, A::UCT, A::Config>,
 {
     mv: G::Move,
     uct_cache: UC,
     phantom: std::marker::PhantomData<(H, A)>,
 }
-impl<G, H, A, UC> MCTSEdge<G, H, A> for BaseEdge<G, H, A, UC>
+impl<G, H, A, UC> MEdge<G, H, A> for BaseEdge<G, H, A, UC>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     UC: UCTCache<G, A::UCT, A::Config>,
 {
     fn new(mv: G::Move) -> Self {
@@ -1337,9 +1395,9 @@ where
 #[derive(Clone)]
 struct BaseNode<G, H, A, UC>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     UC: UCTCache<G, A::UCT, A::Config>,
 {
     state: G::State,
@@ -1347,11 +1405,11 @@ where
     expansion_policy: A::Expansion,
     solver: A::Solver,
 }
-impl<G, H, A, UC> MCTSNode<G, H, A> for BaseNode<G, H, A, UC>
+impl<G, H, A, UC> MNode<G, H, A> for BaseNode<G, H, A, UC>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     UC: UCTCache<G, A::UCT, A::Config>,
 {
     fn new(state: G::State) -> Self {
@@ -1394,7 +1452,7 @@ where
         self.expansion_policy
             .should_expand(visits, num_children, mcts_config, heuristic_config)
     }
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         current_turn: usize,
         visits: usize,
@@ -1402,9 +1460,9 @@ where
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move> {
+    ) -> MObject<G> {
         let (state, ep) = (&self.state, &mut self.expansion_policy);
-        ep.pop_expandable_move(
+        ep.pop_expandable_object(
             current_turn,
             state,
             visits,
@@ -1438,9 +1496,9 @@ where
 }
 impl<G, H, A, UC> GuaranteedOutcome<G> for BaseNode<G, H, A, UC>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     UC: UCTCache<G, A::UCT, A::Config>,
 {
     fn get_guaranteed_outcome(&self) -> Option<G::Outcome> {
@@ -1452,9 +1510,9 @@ where
 struct HybridWithScoreCache;
 impl<G, H, A> UCTStatsPolicy<G, H, A> for HybridWithScoreCache
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
 {
     type Node = ExploitationOnlyWithScoreCache;
     type Edge = ExplorationOnlyWithScoreCache;
@@ -1467,9 +1525,9 @@ struct ExploitationOnlyWithScoreCache {
 }
 impl<G, UCT, Config> UCTCache<G, UCT, Config> for ExploitationOnlyWithScoreCache
 where
-    G: MCTSGame,
+    G: MGame,
     UCT: UCTPolicy<G, Config>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
     fn calc_exploitation_score(&self) -> f32 {
         self.exploitation_score
@@ -1494,9 +1552,9 @@ struct ExplorationOnlyWithScoreCache {
 }
 impl<G, UCT, Config> UCTCache<G, UCT, Config> for ExplorationOnlyWithScoreCache
 where
-    G: MCTSGame,
+    G: MGame,
     UCT: UCTPolicy<G, Config>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
     fn calc_exploration_score(
         &mut self,
@@ -1518,15 +1576,13 @@ where
         Some(self.visits)
     }
 }
-use rand::prelude::IteratorRandom;
-type TwoPlayerPlainMCTS<G, H, MC, UP, EP, SP, MP, SO> =
-    PlainMCTS<G, H, MC, UP, EP, SP, TwoPlayerScore, MP, SO>;
+type TPPlainM<G, H, MC, UP, EP, SP, MP, SO> = PlainM<G, H, MC, UP, EP, SP, TPScore, MP, SO>;
 #[derive(Clone, Copy)]
-struct PlainMCTS<G, H, MC, UP, EP, SP, SS, MP, SO>
+struct PlainM<G, H, MC, UP, EP, SP, SS, MP, SO>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, SS>,
-    MC: MCTSConfig<G::Player>,
+    MC: MConfig<G::Player>,
     UP: UCTPolicy<G, MC>,
     EP: ExpansionPolicy<G, SS, H, MC>,
     SP: SimulationPolicy<G, SS, H, MC>,
@@ -1538,11 +1594,11 @@ where
     heuristic_config: H::Config,
     phantom: std::marker::PhantomData<(UP, EP, SP, MP, SO)>,
 }
-impl<G, H, MC, UP, EP, SP, SS, MP, SO> PlainMCTS<G, H, MC, UP, EP, SP, SS, MP, SO>
+impl<G, H, MC, UP, EP, SP, SS, MP, SO> PlainM<G, H, MC, UP, EP, SP, SS, MP, SO>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, SS>,
-    MC: MCTSConfig<G::Player>,
+    MC: MConfig<G::Player>,
     UP: UCTPolicy<G, MC>,
     EP: ExpansionPolicy<G, SS, H, MC>,
     SP: SimulationPolicy<G, SS, H, MC>,
@@ -1558,12 +1614,11 @@ where
         }
     }
 }
-impl<G, H, MC, UP, EP, SP, SS, MP, SO> MCTSAlgo<G, H>
-    for PlainMCTS<G, H, MC, UP, EP, SP, SS, MP, SO>
+impl<G, H, MC, UP, EP, SP, SS, MP, SO> MAlgo<G, H> for PlainM<G, H, MC, UP, EP, SP, SS, MP, SO>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, SS>,
-    MC: MCTSConfig<G::Player>,
+    MC: MConfig<G::Player>,
     UP: UCTPolicy<G, MC>,
     EP: ExpansionPolicy<G, SS, H, MC>,
     SP: SimulationPolicy<G, SS, H, MC>,
@@ -1581,7 +1636,7 @@ where
     fn set_root(
         &self,
         state: &G::State,
-        tree: &mut impl MCTSTree<G, H, Self>,
+        tree: &mut impl MTree<G, H, Self>,
         max_depth: usize,
     ) -> bool {
         if let Some(root_id) = tree.root_id()
@@ -1595,7 +1650,7 @@ where
     }
     fn iterate(
         &self,
-        tree: &mut impl MCTSTree<G, H, Self>,
+        tree: &mut impl MTree<G, H, Self>,
         current_turn: usize,
     ) -> Option<G::Outcome> {
         let mut current_path_node = tree.root_path_node();
@@ -1638,14 +1693,22 @@ where
                 break 'selection_and_expansion;
             }
             let mut selected_path_node = None;
-            while let Some(mv) = tree.pop_target_expandable_move(
-                current_turn,
-                current_path_node,
-                force_expansion,
-                &self.mcts_config,
-                &self.heuristic_config,
-            ) {
-                let new_state = G::apply_move(tree.get_node_state(current_id), &mv);
+            loop {
+                let (new_state, mv) = match tree.pop_target_expandable_object(
+                    current_turn,
+                    current_path_node,
+                    force_expansion,
+                    &self.mcts_config,
+                    &self.heuristic_config,
+                ) {
+                    MObject::Move(mv) => {
+                        let mut ns = G::apply_move(tree.get_node_state(current_id), &mv);
+                        H::update_state(&mut ns, &self.heuristic_config);
+                        (ns, mv)
+                    }
+                    MObject::State(mv, st) => (st, mv),
+                    MObject::None => break,
+                };
                 if let Some(cached_node_id) = tree.get_cached_node_id(&new_state) {
                     let linked_path_node = tree.link_child(current_id, mv, cached_node_id);
                     if tree.get_target_visits(linked_path_node) == 0 {
@@ -1688,12 +1751,17 @@ where
                     ) {
                         break heuristic;
                     }
-                    current_state = G::apply_move(
+                    current_state = match SP::select_object(
+                        current_turn,
                         &current_state,
-                        &G::available_moves(&current_state)
-                            .choose(&mut rng())
-                            .expect("No available moves"),
-                    );
+                        depth,
+                        &self.mcts_config,
+                        &self.heuristic_config,
+                    ) {
+                        MObject::Move(mv) => G::apply_move(&current_state, &mv),
+                        MObject::State(_, st) => st,
+                        MObject::None => panic!("No available object"),
+                    };
                     depth += 1;
                     if let Some(outcome) = G::evaluate(&current_state) {
                         break outcome.into();
@@ -1707,7 +1775,7 @@ where
         }
         None
     }
-    fn select_move<'a>(&'a self, tree: &'a mut impl MCTSTree<G, H, Self>) -> (&'a G::Move, f32) {
+    fn select_move<'a>(&'a self, tree: &'a mut impl MTree<G, H, Self>) -> (&'a G::Move, f32) {
         let root_id = tree
             .root_id()
             .expect("Root node must be initialized before selecting a move");
@@ -1746,9 +1814,9 @@ type MutChildrenIterItem<'a, G, H, A, UN, UE> = (
 #[derive(Clone)]
 struct PlainTree<G, H, A, USP, TT>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     USP: UCTStatsPolicy<G, H, A>,
     TT: TranspositionTable<G::State, usize>,
 {
@@ -1759,9 +1827,9 @@ where
 }
 impl<G, H, A, USP, TT> PlainTree<G, H, A, USP, TT>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     USP: UCTStatsPolicy<G, H, A>,
     TT: TranspositionTable<G::State, usize>,
 {
@@ -1896,11 +1964,11 @@ impl PlainPathNode {
         }
     }
 }
-impl<G, H, A, USP, TT> MCTSTree<G, H, A> for PlainTree<G, H, A, USP, TT>
+impl<G, H, A, USP, TT> MTree<G, H, A> for PlainTree<G, H, A, USP, TT>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     USP: UCTStatsPolicy<G, H, A>,
     TT: TranspositionTable<G::State, usize>,
 {
@@ -1929,7 +1997,7 @@ where
     }
     fn get_node_id(
         &self,
-        state: &<G as MCTSGame>::State,
+        state: &<G as MGame>::State,
         start_node_id: Self::NodeID,
         max_depth: usize,
     ) -> Option<Self::NodeID> {
@@ -2110,18 +2178,18 @@ where
         let num_children = self.count_children(id);
         self.nodes[id].should_expand(visits, num_children, mcts_config, heuristic_config)
     }
-    fn pop_target_expandable_move(
+    fn pop_target_expandable_object(
         &mut self,
         current_turn: usize,
         path_node: Self::PathNode,
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move> {
+    ) -> MObject<G> {
         let visits = self.get_target_visits(path_node);
         let id = self.target(path_node);
         let num_children = self.count_children(id);
-        self.nodes[id].pop_expandable_move(
+        self.nodes[id].pop_expandable_object(
             current_turn,
             visits,
             num_children,
@@ -2182,9 +2250,9 @@ where
 }
 impl<G, H, A, USP, TT> PruneToRoot for PlainTree<G, H, A, USP, TT>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     USP: UCTStatsPolicy<G, H, A>,
     TT: TranspositionTable<G::State, usize>,
 {
@@ -2227,9 +2295,9 @@ where
 }
 impl<G, H, A, USP, TT> TreeSize for PlainTree<G, H, A, USP, TT>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     USP: UCTStatsPolicy<G, H, A>,
     TT: TranspositionTable<G::State, usize>,
 {
@@ -2239,9 +2307,9 @@ where
 }
 impl<G, H, A, USP, TT> GuaranteedOutcome<G> for PlainTree<G, H, A, USP, TT>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
     USP: UCTStatsPolicy<G, H, A>,
     TT: TranspositionTable<G::State, usize>,
 {
@@ -2249,30 +2317,33 @@ where
         self.nodes[self.root_id].get_guaranteed_outcome()
     }
 }
-trait MCTSConfig<Player: GamePlayer>: Clone + Sync + Send {
-    fn exploration_constant(&self) -> f32 {
+trait MConfig<Player: GamePlayer>: Clone + Sync + Send {
+    fn ec(&self) -> f32 {
         1.4
     }
-    fn exploration_boost(&self, _player: Player) -> f32 {
+    fn eb(&self, _player: Player) -> f32 {
         1.0
     }
-    fn progressive_widening_constant(&self) -> f32 {
+    fn pwc(&self) -> f32 {
         2.0
     }
-    fn progressive_widening_exponent(&self) -> f32 {
+    fn pwe(&self) -> f32 {
         0.5
     }
-    fn early_cut_off_depth(&self) -> usize {
+    fn ecot(&self) -> usize {
+        1
+    }
+    fn ecod(&self) -> usize {
         20
     }
 }
-trait SimulationScore<G: MCTSGame>:
+trait SimulationScore<G: MGame>:
     Sized + Clone + Copy + Default + Sync + Send + From<G::Outcome>
 {
     fn get_player_score(&self, player: G::Player) -> f32;
 }
-trait MCTSAlgo<G: MCTSGame, H: Heuristic<G, Self::Score>>: Sized + Clone + Sync + Send {
-    type Config: MCTSConfig<G::Player>;
+trait MAlgo<G: MGame, H: Heuristic<G, Self::Score>>: Sized + Clone + Sync + Send {
+    type Config: MConfig<G::Player>;
     type UCT: UCTPolicy<G, Self::Config>;
     type Expansion: ExpansionPolicy<G, Self::Score, H, Self::Config>;
     type Simulation: SimulationPolicy<G, Self::Score, H, Self::Config>;
@@ -2282,17 +2353,15 @@ trait MCTSAlgo<G: MCTSGame, H: Heuristic<G, Self::Score>>: Sized + Clone + Sync 
     fn set_root(
         &self,
         state: &G::State,
-        tree: &mut impl MCTSTree<G, H, Self>,
+        tree: &mut impl MTree<G, H, Self>,
         max_depth: usize,
     ) -> bool;
-    fn iterate(
-        &self,
-        tree: &mut impl MCTSTree<G, H, Self>,
-        current_turn: usize,
-    ) -> Option<G::Outcome>;
-    fn select_move<'a>(&'a self, tree: &'a mut impl MCTSTree<G, H, Self>) -> (&'a G::Move, f32);
+    fn iterate(&self, tree: &mut impl MTree<G, H, Self>, current_turn: usize)
+    -> Option<G::Outcome>;
+    fn select_move<'a>(&'a self, tree: &'a mut impl MTree<G, H, Self>) -> (&'a G::Move, f32);
 }
-trait UCTPolicy<G: MCTSGame, Config: MCTSConfig<G::Player>>: Clone + Sync + Send {
+use rand::prelude::IteratorRandom;
+trait UCTPolicy<G: MGame, Config: MConfig<G::Player>>: Clone + Sync + Send {
     fn exploitation_score(accumulated_value: f32, visits: usize) -> f32 {
         if visits == 0 {
             return 0.0;
@@ -2308,14 +2377,20 @@ trait UCTPolicy<G: MCTSGame, Config: MCTSConfig<G::Player>>: Clone + Sync + Send
         if visits == 0 {
             return f32::INFINITY;
         }
-        mcts_config.exploration_constant() * ((parent_visits as f32).ln() / visits as f32).sqrt()
+        mcts_config.ec() * ((parent_visits as f32).ln() / visits as f32).sqrt()
     }
 }
+#[derive(Clone)]
+enum MObject<G: MGame> {
+    Move(G::Move),
+    State(G::Move, G::State),
+    None,
+}
 trait ExpansionPolicy<
-    G: MCTSGame,
+    G: MGame,
     S: SimulationScore<G>,
     H: Heuristic<G, S>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 >: Clone + Sync + Send + Default
 {
     fn should_expand(
@@ -2328,7 +2403,7 @@ trait ExpansionPolicy<
         false
     }
     #[allow(clippy::too_many_arguments)]
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         current_turn: usize,
         state: &G::State,
@@ -2337,14 +2412,14 @@ trait ExpansionPolicy<
         force: bool,
         mcts_config: &Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move>;
+    ) -> MObject<G>;
     fn is_fully_expanded(&self) -> bool;
 }
 trait SimulationPolicy<
-    G: MCTSGame,
+    G: MGame,
     S: SimulationScore<G>,
     H: Heuristic<G, S>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 >: Clone + Sync + Send
 {
     fn should_cutoff(
@@ -2355,6 +2430,18 @@ trait SimulationPolicy<
         _heuristic_config: &H::Config,
     ) -> Option<S> {
         None
+    }
+    fn select_object(
+        _current_turn: usize,
+        state: &G::State,
+        _depth: usize,
+        _mcts_config: &Config,
+        _heuristic_config: &H::Config,
+    ) -> MObject<G> {
+        G::available_moves(state)
+            .choose(&mut rng())
+            .map(MObject::Move)
+            .unwrap_or(MObject::None)
     }
 }
 #[derive(Clone, Copy)]
@@ -2368,12 +2455,12 @@ impl MoveStats {
         self.accumulated_value / self.acc_visits as f32
     }
 }
-trait SelectMovePolicy<G: MCTSGame>: Clone + Sync + Send {
+trait SelectMovePolicy<G: MGame>: Clone + Sync + Send {
     fn select<'a, I>(candidates: I) -> Option<(&'a G::Move, f32)>
     where
         I: Iterator<Item = (&'a G::Move, MoveStats)>;
 }
-trait SolverPolicy<G: MCTSGame>: Clone + Sync + Send + Default {
+trait SolverPolicy<G: MGame>: Clone + Sync + Send + Default {
     fn set_outcome(&mut self, outcome: G::Outcome, current_player: G::Player);
     fn get_outcome(&self, _current_player: G::Player) -> Option<G::Outcome> {
         None
@@ -2395,7 +2482,7 @@ trait SolverPolicy<G: MCTSGame>: Clone + Sync + Send + Default {
         true
     }
 }
-trait MCTSGame: Sized + Clone + Sync + Send {
+trait MGame: Sized + Clone + Sync + Send {
     type State: Clone + PartialEq + Sync + Send;
     type Move: Clone + Sync + Send;
     type Player: GamePlayer;
@@ -2425,10 +2512,10 @@ trait HeuristicConfig {
         None
     }
 }
-trait Heuristic<G: MCTSGame, S: SimulationScore<G>>: Clone + Sync + Send {
+trait Heuristic<G: MGame, S: SimulationScore<G>>: Clone + Sync + Send {
     type Config: HeuristicConfig + Clone + Sync + Send;
     fn evaluate_state(state: &G::State, heuristic_config: &Self::Config) -> S;
-    fn evaluate_move(state: &G::State, mv: &G::Move, heuristic_config: &Self::Config) -> S;
+    fn update_state(state: &mut G::State, heuristic_config: &Self::Config);
 }
 trait TranspositionTable<State, ID>: Clone + Sync + Send {
     fn new(expected_num_nodes: usize) -> Self;
@@ -2438,11 +2525,11 @@ trait TranspositionTable<State, ID>: Clone + Sync + Send {
     fn insert(&mut self, _state: State, _value: ID) {}
     fn clear(&mut self) {}
 }
-trait MCTSTree<G, H, A>
+trait MTree<G, H, A>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
 {
     type NodeID: Copy + Eq + std::fmt::Debug;
     type PathNode: Copy + Eq + std::fmt::Debug;
@@ -2492,25 +2579,25 @@ where
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
     ) -> bool;
-    fn pop_target_expandable_move(
+    fn pop_target_expandable_object(
         &mut self,
         current_turn: usize,
         path_node: Self::PathNode,
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move>;
+    ) -> MObject<G>;
     fn update_stats(&mut self, path_node: Self::PathNode, result: A::Score);
     fn update_solver(&mut self, path_node: Self::PathNode, previous_solver_changed: bool) -> bool;
     fn update_root_solver(&mut self) -> bool;
     fn filter_select_move(&self, path_node: Self::PathNode) -> bool;
     fn get_move(&self, path_node: Self::PathNode) -> Option<&G::Move>;
 }
-trait MCTSEdge<G, H, A>: Clone + Sync + Send
+trait MEdge<G, H, A>: Clone + Sync + Send
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
 {
     fn new(mv: G::Move) -> Self;
     fn get_move(&self) -> &G::Move;
@@ -2525,11 +2612,11 @@ where
     fn get_visits(&self) -> Option<usize>;
     fn get_accumulated_value(&self) -> Option<f32>;
 }
-trait MCTSNode<G, H, A>: Clone + Sync + Send
+trait MNode<G, H, A>: Clone + Sync + Send
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
 {
     fn new(state: G::State) -> Self;
     fn get_state(&self) -> &G::State;
@@ -2545,7 +2632,7 @@ where
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
     ) -> bool;
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         current_turn: usize,
         visits: usize,
@@ -2553,7 +2640,7 @@ where
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move>;
+    ) -> MObject<G>;
     fn is_fully_expanded(&self) -> bool;
     fn set_outcome(&mut self, outcome: G::Outcome);
     fn get_outcome(&self) -> Option<G::Outcome>;
@@ -2563,9 +2650,9 @@ where
 }
 trait UCTCache<G, UCT, Config>: Clone + Sync + Send + Default
 where
-    G: MCTSGame,
+    G: MGame,
     UCT: UCTPolicy<G, Config>,
-    Config: MCTSConfig<G::Player>,
+    Config: MConfig<G::Player>,
 {
     fn update_stats(&mut self, _result: f32) {}
     fn calc_exploitation_score(&self) -> f32 {
@@ -2588,14 +2675,14 @@ where
 }
 trait UCTStatsPolicy<G, H, A>: Clone
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
+    A: MAlgo<G, H>,
 {
     type Node: UCTCache<G, A::UCT, A::Config>;
     type Edge: UCTCache<G, A::UCT, A::Config>;
 }
-trait GuaranteedOutcome<G: MCTSGame> {
+trait GuaranteedOutcome<G: MGame> {
     fn get_guaranteed_outcome(&self) -> Option<G::Outcome>;
 }
 trait PruneToRoot {
@@ -2611,10 +2698,10 @@ use std::collections::HashSet;
 use std::collections::VecDeque;
 struct BfsWalker<G, H, A, T>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
-    T: MCTSTree<G, H, A>,
+    A: MAlgo<G, H>,
+    T: MTree<G, H, A>,
     T::NodeID: std::hash::Hash,
 {
     queue: VecDeque<(T::PathNode, usize)>,
@@ -2625,10 +2712,10 @@ where
 }
 impl<G, H, A, T> BfsWalker<G, H, A, T>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
-    T: MCTSTree<G, H, A>,
+    A: MAlgo<G, H>,
+    T: MTree<G, H, A>,
     T::NodeID: std::hash::Hash,
 {
     fn new(tree: &T, skip: impl IntoIterator<Item = T::NodeID>, max_depth: usize) -> Self {
@@ -2664,10 +2751,10 @@ where
 }
 struct BfsIterator<'a, G, H, A, T>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
-    T: MCTSTree<G, H, A>,
+    A: MAlgo<G, H>,
+    T: MTree<G, H, A>,
     T::NodeID: std::hash::Hash,
 {
     walker: BfsWalker<G, H, A, T>,
@@ -2675,10 +2762,10 @@ where
 }
 impl<'a, G, H, A, T> Iterator for BfsIterator<'a, G, H, A, T>
 where
-    G: MCTSGame,
+    G: MGame,
     H: Heuristic<G, A::Score>,
-    A: MCTSAlgo<G, H>,
-    T: MCTSTree<G, H, A>,
+    A: MAlgo<G, H>,
+    T: MTree<G, H, A>,
     T::NodeID: std::hash::Hash,
 {
     type Item = T::PathNode;
@@ -2691,8 +2778,8 @@ where
 enum TicTacToeStatus {
     #[default]
     Vacant = 0,
-    First = 1,
-    Second = -1,
+    F = 1,
+    S = -1,
     Tie = 20,
 }
 impl TicTacToeStatus {
@@ -2702,11 +2789,11 @@ impl TicTacToeStatus {
     fn is_not_vacant(&self) -> bool {
         *self != Self::Vacant
     }
-    fn evaluate(&self) -> Option<TwoPlayerOutcome> {
+    fn evaluate(&self) -> Option<TPOutcome> {
         match self {
-            TicTacToeStatus::First => Some(TwoPlayerOutcome::FirstIsWinner),
-            TicTacToeStatus::Second => Some(TwoPlayerOutcome::SecondIsWinner),
-            TicTacToeStatus::Tie => Some(TwoPlayerOutcome::Draw),
+            TicTacToeStatus::F => Some(TPOutcome::FIsWinner),
+            TicTacToeStatus::S => Some(TPOutcome::SIsWinner),
+            TicTacToeStatus::Tie => Some(TPOutcome::Draw),
             TicTacToeStatus::Vacant => None,
         }
     }
@@ -2738,8 +2825,8 @@ impl TicTacToeGameData {
                 .map(|cell| *self.map.get_cell(*cell) as i8)
                 .sum()
             {
-                3 => return TicTacToeStatus::First,
-                -3 => return TicTacToeStatus::Second,
+                3 => return TicTacToeStatus::F,
+                -3 => return TicTacToeStatus::S,
                 _ => (),
             }
         }
@@ -2757,13 +2844,13 @@ impl TicTacToeGameData {
     fn count_first_cells(&self) -> usize {
         self.map
             .iterate()
-            .filter(|(_, v)| matches!(**v, TicTacToeStatus::First))
+            .filter(|(_, v)| matches!(**v, TicTacToeStatus::F))
             .count()
     }
     fn count_second_cells(&self) -> usize {
         self.map
             .iterate()
-            .filter(|(_, v)| matches!(**v, TicTacToeStatus::Second))
+            .filter(|(_, v)| matches!(**v, TicTacToeStatus::S))
             .count()
     }
     fn iter_map(&self) -> impl Iterator<Item = (CellIndex3x3, &TicTacToeStatus)> {
@@ -2838,10 +2925,10 @@ impl TicTacToeGameData {
             (0.0, 0.0),
             |(mut first_control, mut second_control), (cell, status)| {
                 match status {
-                    TicTacToeStatus::First => {
+                    TicTacToeStatus::F => {
                         first_control += cell.cell_weight();
                     }
-                    TicTacToeStatus::Second => {
+                    TicTacToeStatus::S => {
                         second_control += cell.cell_weight();
                     }
                     TicTacToeStatus::Vacant | TicTacToeStatus::Tie => {}

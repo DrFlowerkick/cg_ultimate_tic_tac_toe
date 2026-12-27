@@ -94,8 +94,14 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
 
     fn evaluate_state(
         state: &<UltTTTMCTSGame as MCTSGame>::State,
-        heuristic_config: &Self::Config,
+        _heuristic_config: &Self::Config,
     ) -> TwoPlayerScore {
+        state.expected_score
+    }
+    fn update_state(
+        state: &mut <UltTTTMCTSGame as MCTSGame>::State,
+        heuristic_config: &Self::Config,
+    ) {
         // we calculate heuristic from view of first
         let score = match UltTTTMCTSGame::evaluate(state) {
             Some(value) => {
@@ -201,7 +207,10 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                                         Ok((first_factor, second_factor)) => {
                                             (first_factor, second_factor)
                                         }
-                                        Err(score) => return score,
+                                        Err(score) => {
+                                            state.expected_score = score;
+                                            return;
+                                        }
                                     },
                                     None => (1.0, 1.0),
                                 };
@@ -243,18 +252,9 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
         };
         // score is calculated from perspective of first
         // --> invert score for second
-        TwoPlayerScore {
+        state.expected_score = TwoPlayerScore {
             first: score,
             second: 1.0 - score,
-        }
-    }
-
-    fn evaluate_move(
-        state: &<UltTTTMCTSGame as MCTSGame>::State,
-        mv: &<UltTTTMCTSGame as MCTSGame>::Move,
-        heuristic_config: &Self::Config,
-    ) -> TwoPlayerScore {
-        let new_state = UltTTTMCTSGame::apply_move(state, mv);
-        UltTTTHeuristic::evaluate_state(&new_state, heuristic_config)
+        };
     }
 }

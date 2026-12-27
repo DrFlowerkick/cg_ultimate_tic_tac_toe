@@ -1,7 +1,7 @@
 use my_lib::my_mcts::{
-    DynamicCWithExplorationBoost, GuaranteedOutcome, HeuristicCutoff, HybridWithScoreCache,
-    MCTSAlgo, MCTSGame, MostVisitedAndMaxMean, PlainTTHashMap, PlainTree, PruneToRoot,
-    SolverBounds, TreeSize, TwoPlayer, TwoPlayerPlainMCTS,
+    DynamicCWithExplorationBoost, GuaranteedOutcome, HybridWithScoreCache, MCTSAlgo, MCTSGame,
+    MostVisitedAndMaxMean, PlainTTHashMap, PlainTree, PruneToRoot, SolverBounds, TreeSize,
+    TwoPlayer, TwoPlayerPlainMCTS,
 };
 
 use std::io;
@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use cg_ultimate_tic_tac_toe::{
     HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig, UltTTTMCTSConfig,
-    UltTTTMCTSGame, UltTTTMove,
+    UltTTTMCTSGame, UltTTTMove, UltTTTSimulationPolicy,
 };
 
 macro_rules! parse_input {
@@ -66,7 +66,7 @@ fn main() {
         UltTTTMCTSConfig,
         DynamicCWithExplorationBoost,
         HPWDefaultTTT,
-        HeuristicCutoff,
+        UltTTTSimulationPolicy,
         MostVisitedAndMaxMean,
         SolverBounds<UltTTTMCTSGame>,
     >;

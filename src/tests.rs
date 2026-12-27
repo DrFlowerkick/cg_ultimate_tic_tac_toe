@@ -7,10 +7,9 @@ use std::{
 
 use super::*;
 use my_lib::my_mcts::{
-    DefaultSimulationPolicy, DynamicCWithExplorationBoost, HeuristicCutoff, HybridWithScoreCache,
-    MCTSAlgo, MostVisitedAndMaxMean, NoHeuristic, NoTranspositionTable, NodeOnly, PlainMCTS,
-    PlainTTHashMap, PlainTree, ProgressiveWidening, SimulationScore, SolverBounds,
-    TwoPlayerPlainMCTS,
+    DefaultSimulationPolicy, DynamicCWithExplorationBoost, HybridWithScoreCache, MCTSAlgo,
+    MostVisitedAndMaxMean, NoHeuristic, NoTranspositionTable, NodeOnly, PlainMCTS, PlainTTHashMap,
+    PlainTree, ProgressiveWidening, SimulationScore, SolverBounds, TwoPlayerPlainMCTS,
 };
 
 const TIME_OUT_FIRST_TURN: Duration = Duration::from_millis(995);
@@ -24,7 +23,7 @@ type UltTTTMCTSFirst = TwoPlayerPlainMCTS<
     UltTTTMCTSConfig,
     DynamicCWithExplorationBoost,
     HPWDefaultTTT,
-    HeuristicCutoff,
+    UltTTTSimulationPolicy,
     MostVisitedAndMaxMean,
     SolverBounds<UltTTTMCTSGame>,
 >;

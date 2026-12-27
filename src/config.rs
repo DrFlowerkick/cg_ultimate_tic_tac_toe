@@ -22,6 +22,7 @@ impl UltTTTMCTSConfig {
                 exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
                 progressive_widening_constant: 1.602,
                 progressive_widening_exponent: 0.333,
+                early_cut_off_turn: 1,
                 early_cut_off_depth: 15,
             },
         }
@@ -33,6 +34,7 @@ impl UltTTTMCTSConfig {
                 exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
                 progressive_widening_constant: 1.584,
                 progressive_widening_exponent: 0.333,
+                early_cut_off_turn: 1,
                 early_cut_off_depth: 12,
             },
         }
@@ -44,6 +46,7 @@ impl UltTTTMCTSConfig {
                 exploration_boost: [(TwoPlayer::First, 1.490), (TwoPlayer::Second, 1.914)].into(),
                 progressive_widening_constant: 1.222,
                 progressive_widening_exponent: 0.349,
+                early_cut_off_turn: 1,
                 early_cut_off_depth: 10,
             },
         }
@@ -86,6 +89,7 @@ impl UltTTTMCTSConfig {
                 exploration_boost: [(TwoPlayer::First, 0.751), (TwoPlayer::Second, 0.832)].into(),
                 progressive_widening_constant: 3.451,
                 progressive_widening_exponent: 0.374,
+                early_cut_off_turn: 1,
                 early_cut_off_depth: 10,
             },
         }
@@ -128,6 +132,7 @@ impl Default for UltTTTMCTSConfig {
                 exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
                 progressive_widening_constant: 2.0,
                 progressive_widening_exponent: 0.5,
+                early_cut_off_turn: 1,
                 early_cut_off_depth: 30,
             },
         }
@@ -146,6 +151,9 @@ impl MCTSConfig<TwoPlayer> for UltTTTMCTSConfig {
     }
     fn progressive_widening_exponent(&self) -> f32 {
         self.base_config.progressive_widening_exponent
+    }
+    fn early_cut_off_turn(&self) -> usize {
+        self.base_config.early_cut_off_turn
     }
     fn early_cut_off_depth(&self) -> usize {
         self.base_config.early_cut_off_depth

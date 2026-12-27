@@ -1,14 +1,15 @@
 // utilities for optimization
 
 use super::{
-    HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig, UltTTTMCTSConfig, UltTTTMCTSGame,
+    HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig, UltTTTMCTSConfig,
+    UltTTTMCTSGame, UltTTTSimulationPolicy,
 };
 use anyhow::Context;
 use my_lib::my_mcts::{
-    BaseConfig, BaseHeuristicConfig, DynamicC, DynamicCWithExplorationBoost, HeuristicCutoff,
-    HybridWithScoreCache, MCTSAlgo, MCTSConfig, MCTSGame, MostVisited, MostVisitedAndMaxMean,
-    NoSolver, NoTranspositionTable, NodeOnly, PlainMCTS, PlainTTHashMap, PlainTree,
-    SimulationScore, SolverBounds, TwoPlayer, TwoPlayerPlainMCTS, TwoPlayerScore,
+    BaseConfig, BaseHeuristicConfig, DynamicC, DynamicCWithExplorationBoost, HybridWithScoreCache,
+    MCTSAlgo, MCTSConfig, MCTSGame, MostVisited, MostVisitedAndMaxMean, NoSolver,
+    NoTranspositionTable, NodeOnly, PlainMCTS, PlainTTHashMap, PlainTree, SimulationScore,
+    SolverBounds, TwoPlayer, TwoPlayerPlainMCTS, TwoPlayerScore,
 };
 use my_lib::my_optimizer::{
     LogFormat, ObjectiveFunction, ParamBound, ParamDescriptor, increment_progress_counter_by,
@@ -101,7 +102,7 @@ pub type UltTTTMCTSFirst = TwoPlayerPlainMCTS<
     UltTTTMCTSConfig,
     DynamicCWithExplorationBoost,
     HPWDefaultTTT,
-    HeuristicCutoff,
+    UltTTTSimulationPolicy,
     MostVisitedAndMaxMean,
     SolverBounds<UltTTTMCTSGame>,
 >;
@@ -118,7 +119,7 @@ pub type UltTTTMCTSSecond = TwoPlayerPlainMCTS<
     UltTTTMCTSConfig,
     DynamicC,
     HPWDefaultTTT,
-    HeuristicCutoff,
+    UltTTTSimulationPolicy,
     MostVisited,
     NoSolver,
 >;
@@ -288,7 +289,7 @@ impl TryFrom<&[f64]> for Config {
     type Error = anyhow::Error;
 
     fn try_from(value: &[f64]) -> Result<Self, Self::Error> {
-        if value.len() != 21 {
+        if value.len() != 22 {
             return Err(anyhow::anyhow!("Wrong number of parameters"));
         }
         Ok(Config {
@@ -302,27 +303,28 @@ impl TryFrom<&[f64]> for Config {
                     .into(),
                     progressive_widening_constant: value[3] as f32,
                     progressive_widening_exponent: value[4] as f32,
-                    early_cut_off_depth: value[5].round() as usize,
+                    early_cut_off_turn: value[5].round() as usize,
+                    early_cut_off_depth: value[6].round() as usize,
                 },
             },
             heuristic: UltTTTHeuristicConfig {
                 base_config: BaseHeuristicConfig {
-                    progressive_widening_initial_threshold: value[6] as f32,
-                    progressive_widening_decay_rate: value[7] as f32,
-                    early_cut_off_lower_bound: value[8] as f32,
-                    early_cut_off_upper_bound: value[9] as f32,
-                    max_turn: Some(value[10].round() as usize),
+                    progressive_widening_initial_threshold: value[7] as f32,
+                    progressive_widening_decay_rate: value[8] as f32,
+                    early_cut_off_lower_bound: value[9] as f32,
+                    early_cut_off_upper_bound: value[10] as f32,
+                    max_turn: Some(value[11].round() as usize),
                 },
-                control_base_weight: value[11] as f32,
-                control_progress_offset: value[12] as f32,
-                control_local_steepness: value[13] as f32,
-                control_global_steepness: value[14] as f32,
-                meta_cell_big_threat: value[15] as f32,
-                meta_cell_small_threat: value[16] as f32,
-                threat_steepness: value[17] as f32,
-                constraint_factor: value[18] as f32,
-                free_choice_constraint_factor: value[19] as f32,
-                direct_loss_value: value[20] as f32,
+                control_base_weight: value[12] as f32,
+                control_progress_offset: value[13] as f32,
+                control_local_steepness: value[14] as f32,
+                control_global_steepness: value[15] as f32,
+                meta_cell_big_threat: value[16] as f32,
+                meta_cell_small_threat: value[17] as f32,
+                threat_steepness: value[18] as f32,
+                constraint_factor: value[19] as f32,
+                free_choice_constraint_factor: value[20] as f32,
+                direct_loss_value: value[21] as f32,
             },
         })
     }
@@ -338,6 +340,7 @@ impl From<Config> for Vec<f64> {
             exploration_boost_second,
             value.mcts.base_config.progressive_widening_constant as f64,
             value.mcts.base_config.progressive_widening_exponent as f64,
+            value.mcts.base_config.early_cut_off_turn as f64,
             value.mcts.base_config.early_cut_off_depth as f64,
             value
                 .heuristic
@@ -402,6 +405,7 @@ impl Config {
             "exploration_boost_second".into(),
             "progressive_widening_constant".into(),
             "progressive_widening_exponent".into(),
+            "early_cut_off_turn".into(),
             "early_cut_off_depth".into(),
             "progressive_widening_initial_threshold".into(),
             "progressive_widening_decay_rate".into(),
@@ -428,6 +432,7 @@ impl Config {
                     exploration_boost: [(TwoPlayer::First, 0.5), (TwoPlayer::Second, 0.5)].into(),
                     progressive_widening_constant: 1.0,
                     progressive_widening_exponent: 1.0 / 3.0,
+                    early_cut_off_turn: 1,
                     early_cut_off_depth: 10,
                 },
             },
@@ -461,6 +466,7 @@ impl Config {
                     exploration_boost: [(TwoPlayer::First, 2.5), (TwoPlayer::Second, 2.5)].into(),
                     progressive_widening_constant: 4.0,
                     progressive_widening_exponent: 2.0 / 3.0,
+                    early_cut_off_turn: 10,
                     early_cut_off_depth: 35,
                 },
             },
