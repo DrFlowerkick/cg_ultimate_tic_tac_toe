@@ -187,6 +187,7 @@ impl UltTTTMCTSConfig {
                 exploration_boost: [(TwoPlayer::First, 1.490), (TwoPlayer::Second, 1.914)].into(),
                 progressive_widening_constant: 1.222,
                 progressive_widening_exponent: 0.349,
+                early_cut_off_turn: 1,
                 early_cut_off_depth: 10,
             },
         }
@@ -220,6 +221,7 @@ impl Default for UltTTTMCTSConfig {
                 exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
                 progressive_widening_constant: 2.0,
                 progressive_widening_exponent: 0.5,
+                early_cut_off_turn: 1,
                 early_cut_off_depth: 30,
             },
         }
@@ -243,8 +245,8 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 #[derive(Copy, Clone, PartialEq, Default)]
 struct UltTTTMove {
-    status_index: CellIndex3x3,
-    mini_board_index: CellIndex3x3,
+    meta_index: CellIndex3x3,
+    mini_index: CellIndex3x3,
 }
 impl TryFrom<(u8, u8)> for UltTTTMove {
     type Error = ();
@@ -254,34 +256,21 @@ impl TryFrom<(u8, u8)> for UltTTTMove {
         let x_mini_board = cg_coordinates.0 % 3;
         let y_mini_board = cg_coordinates.1 % 3;
         Ok(UltTTTMove {
-            status_index: CellIndex3x3::try_from((x_status, y_status))?,
-            mini_board_index: CellIndex3x3::try_from((x_mini_board, y_mini_board))?,
+            meta_index: CellIndex3x3::try_from((x_status, y_status))?,
+            mini_index: CellIndex3x3::try_from((x_mini_board, y_mini_board))?,
         })
     }
 }
 impl From<UltTTTMove> for (u8, u8) {
     fn from(player_move: UltTTTMove) -> (u8, u8) {
-        let (x_status, y_status) = player_move.status_index.into();
-        let (x_mini_board, y_mini_board) = player_move.mini_board_index.into();
+        let (x_status, y_status) = player_move.meta_index.into();
+        let (x_mini_board, y_mini_board) = player_move.mini_index.into();
         let x = x_status * 3 + x_mini_board;
         let y = y_status * 3 + y_mini_board;
         (x, y)
     }
 }
 impl UltTTTMove {
-    fn valid_move(
-        status_index: CellIndex3x3,
-        mini_board_index: CellIndex3x3,
-        cell_value: &TicTacToeStatus,
-    ) -> Option<UltTTTMove> {
-        match cell_value {
-            TicTacToeStatus::Vacant => Some(UltTTTMove {
-                status_index,
-                mini_board_index,
-            }),
-            _ => None,
-        }
-    }
     fn execute_action(&self) -> String {
         let mut action_commando_string = String::new();
         let action = <(u8, u8)>::from(*self);
@@ -297,19 +286,42 @@ enum NextActionConstraint {
     None,
     MiniBoard(CellIndex3x3),
 }
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
+#[derive(Copy, Clone, Default)]
 struct UltTTT {
-    map: MyMap3x3<TicTacToeGameData>,
-    status_map: TicTacToeGameData,
+    map: MyMap3x3<TTTBitMap>,
+    meta_map: TTTBitMap,
+    status_map: MyMap3x3<TicTacToeStatus>,
     next_action_constraint: NextActionConstraint,
     current_player: TwoPlayer,
     previous_player: TwoPlayer,
+}
+impl PartialEq for UltTTT {
+    fn eq(&self, other: &Self) -> bool {
+        self.map == other.map
+            && self.meta_map == other.meta_map
+            && self.status_map == other.status_map
+            && self.next_action_constraint == other.next_action_constraint
+            && self.current_player == other.current_player
+            && self.previous_player == other.previous_player
+    }
+}
+impl Eq for UltTTT {}
+impl Hash for UltTTT {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.map.hash(state);
+        self.meta_map.hash(state);
+        self.status_map.hash(state);
+        self.next_action_constraint.hash(state);
+        self.current_player.hash(state);
+        self.previous_player.hash(state);
+    }
 }
 impl UltTTT {
     fn new() -> Self {
         UltTTT {
             map: MyMap3x3::new(),
-            status_map: TicTacToeGameData::new(),
+            meta_map: TTTBitMap::new(),
+            status_map: MyMap3x3::new(),
             next_action_constraint: NextActionConstraint::Init,
             current_player: TwoPlayer::First,
             previous_player: TwoPlayer::Second,
@@ -333,66 +345,100 @@ impl MCTSGame for UltTTTMCTSGame {
                 state
                     .map
                     .get_cell(CellIndex3x3::MM)
-                    .iter_map()
-                    .filter_map(|(i, c)| UltTTTMove::valid_move(CellIndex3x3::MM, i, c)),
+                    .iter_free()
+                    .map(|mini_index| UltTTTMove {
+                        mini_index,
+                        meta_index: CellIndex3x3::MM,
+                    }),
             ),
             NextActionConstraint::MiniBoard(constraint) => Box::new(
                 state
                     .map
                     .get_cell(constraint)
-                    .iter_map()
-                    .filter_map(move |(i, c)| UltTTTMove::valid_move(constraint, i, c)),
+                    .iter_free()
+                    .map(move |mini_index| UltTTTMove {
+                        mini_index,
+                        meta_index: constraint,
+                    }),
             ),
             NextActionConstraint::None => Box::new(
                 state
                     .status_map
-                    .iter_map()
+                    .iterate()
                     .filter_map(|(i, c)| match c {
                         TicTacToeStatus::Vacant => Some(i),
                         _ => None,
                     })
-                    .flat_map(move |status_cell| {
+                    .flat_map(|meta_index| {
                         state
                             .map
-                            .get_cell(status_cell)
-                            .iter_map()
-                            .filter_map(move |(i, c)| UltTTTMove::valid_move(status_cell, i, c))
+                            .get_cell(meta_index)
+                            .iter_free()
+                            .map(move |mini_index| UltTTTMove {
+                                mini_index,
+                                meta_index,
+                            })
                     }),
             ),
         }
     }
     fn apply_move(state: &Self::State, mv: &Self::Move) -> Self::State {
         let mut new_state = *state;
-        let status = match state.current_player {
-            TwoPlayer::First => TicTacToeStatus::First,
-            TwoPlayer::Second => TicTacToeStatus::Second,
-        };
-        new_state
-            .map
-            .get_cell_mut(mv.status_index)
-            .set_cell_value(mv.mini_board_index, status);
-        let status = new_state.map.get_cell(mv.status_index).get_status();
-        if !status.is_vacant() {
-            new_state.status_map.set_cell_value(mv.status_index, status);
+        match state.current_player {
+            TwoPlayer::First => {
+                new_state
+                    .map
+                    .get_cell_mut(mv.meta_index)
+                    .set_first(mv.mini_index);
+            }
+            TwoPlayer::Second => {
+                new_state
+                    .map
+                    .get_cell_mut(mv.meta_index)
+                    .set_second(mv.mini_index);
+            }
         }
-        new_state.next_action_constraint = if new_state
-            .status_map
-            .get_cell_value(mv.mini_board_index)
-            .is_vacant()
-        {
-            NextActionConstraint::MiniBoard(mv.mini_board_index)
-        } else {
-            NextActionConstraint::None
-        };
+        match new_state.map.get_cell(mv.meta_index).get_status() {
+            TicTacToeStatus::First => {
+                new_state.meta_map.set_first(mv.meta_index);
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TicTacToeStatus::First);
+            }
+            TicTacToeStatus::Second => {
+                new_state.meta_map.set_second(mv.meta_index);
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TicTacToeStatus::Second);
+            }
+            TicTacToeStatus::Tie => {
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TicTacToeStatus::Tie);
+            }
+            TicTacToeStatus::Vacant => (),
+        }
+        new_state.next_action_constraint =
+            if new_state.status_map.get_cell(mv.mini_index).is_vacant() {
+                NextActionConstraint::MiniBoard(mv.mini_index)
+            } else {
+                NextActionConstraint::None
+            };
         new_state.next_player();
         new_state
     }
     fn evaluate(state: &Self::State) -> Option<Self::Outcome> {
-        let mut status = state.status_map.get_status();
-        if status == TicTacToeStatus::Tie {
-            let my_squares = state.status_map.count_first_cells();
-            let opp_squares = state.status_map.count_second_cells();
-            status = match my_squares.cmp(&opp_squares) {
+        let mut status = state.meta_map.get_status();
+        if status == TicTacToeStatus::Tie
+            || (status == TicTacToeStatus::Vacant
+                && state
+                    .status_map
+                    .iterate()
+                    .all(|(_, s)| !matches!(s, TicTacToeStatus::Vacant)))
+        {
+            let first_cells = state.meta_map.count_first_cells();
+            let second_cells = state.meta_map.count_second_cells();
+            status = match first_cells.cmp(&second_cells) {
                 Ordering::Greater => TicTacToeStatus::First,
                 Ordering::Less => TicTacToeStatus::Second,
                 Ordering::Equal => TicTacToeStatus::Tie,
@@ -408,6 +454,11 @@ impl MCTSGame for UltTTTMCTSGame {
     }
 }
 use std::convert::TryFrom;
+use std::ops::BitAnd;
+use std::ops::BitAndAssign;
+use std::ops::BitOr;
+use std::ops::BitOrAssign;
+use std::ops::Not;
 #[repr(u8)]
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
 enum CellIndex3x3 {
@@ -421,6 +472,22 @@ enum CellIndex3x3 {
     BL = 6,
     BM = 7,
     BR = 8,
+}
+impl CellIndex3x3 {
+    const ALL_CELLS: [CellIndex3x3; 9] = [
+        CellIndex3x3::TL,
+        CellIndex3x3::TM,
+        CellIndex3x3::TR,
+        CellIndex3x3::ML,
+        CellIndex3x3::MM,
+        CellIndex3x3::MR,
+        CellIndex3x3::BL,
+        CellIndex3x3::BM,
+        CellIndex3x3::BR,
+    ];
+    fn to_bit(&self) -> u16 {
+        1 << *self as u32
+    }
 }
 impl From<CellIndex3x3> for usize {
     fn from(cell: CellIndex3x3) -> Self {
@@ -486,9 +553,6 @@ impl<T: Default + Clone + Copy> MyMap3x3<T> {
             cells: [T::default(); 9],
         }
     }
-    fn init(value: T) -> Self {
-        MyMap3x3 { cells: [value; 9] }
-    }
     fn get_cell(&self, index: CellIndex3x3) -> &T {
         &self.cells[usize::from(index)]
     }
@@ -505,6 +569,64 @@ impl<T: Default + Clone + Copy> MyMap3x3<T> {
             .map(|(i, cell)| (CellIndex3x3::try_from(i).unwrap(), cell))
     }
 }
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
+struct MyBitMap3x3(u16);
+impl MyBitMap3x3 {
+    const ONES: MyBitMap3x3 = MyBitMap3x3(0b111_111_111);
+    const TOP: MyBitMap3x3 = MyBitMap3x3(0b000_000_111);
+    const MLR: MyBitMap3x3 = MyBitMap3x3(0b000_111_000);
+    const BOTTOM: MyBitMap3x3 = MyBitMap3x3(0b111_000_000);
+    const LEFT: MyBitMap3x3 = MyBitMap3x3(0b001_001_001);
+    const MTB: MyBitMap3x3 = MyBitMap3x3(0b010_010_010);
+    const RIGHT: MyBitMap3x3 = MyBitMap3x3(0b100_100_100);
+    const TLBR: MyBitMap3x3 = MyBitMap3x3(0b100_010_001);
+    const TRBL: MyBitMap3x3 = MyBitMap3x3(0b001_010_100);
+    const SCORE_LINES: [MyBitMap3x3; 8] = [
+        Self::TOP,
+        Self::MLR,
+        Self::BOTTOM,
+        Self::LEFT,
+        Self::MTB,
+        Self::RIGHT,
+        Self::TLBR,
+        Self::TRBL,
+    ];
+    fn get_cell(&self, index: CellIndex3x3) -> bool {
+        let mask = index.to_bit();
+        self.0 & mask == mask
+    }
+    fn set_cell(&mut self, index: CellIndex3x3) {
+        self.0 |= index.to_bit();
+    }
+}
+impl BitAnd for MyBitMap3x3 {
+    type Output = Self;
+    fn bitand(self, rhs: Self) -> Self::Output {
+        Self(self.0 & rhs.0)
+    }
+}
+impl BitAndAssign for MyBitMap3x3 {
+    fn bitand_assign(&mut self, rhs: Self) {
+        *self = *self & rhs;
+    }
+}
+impl BitOr for MyBitMap3x3 {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self::Output {
+        Self(self.0 | rhs.0)
+    }
+}
+impl BitOrAssign for MyBitMap3x3 {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = *self | rhs;
+    }
+}
+impl Not for MyBitMap3x3 {
+    type Output = Self;
+    fn not(self) -> Self::Output {
+        Self(!self.0)
+    }
+}
 use std::collections::HashMap;
 #[derive(Debug, Clone, PartialEq)]
 struct BaseConfig<Player: GamePlayer> {
@@ -512,6 +634,7 @@ struct BaseConfig<Player: GamePlayer> {
     exploration_boost: HashMap<Player, f32>,
     progressive_widening_constant: f32,
     progressive_widening_exponent: f32,
+    early_cut_off_turn: usize,
     early_cut_off_depth: usize,
 }
 impl<Player: GamePlayer> Default for BaseConfig<Player> {
@@ -521,6 +644,7 @@ impl<Player: GamePlayer> Default for BaseConfig<Player> {
             exploration_boost: HashMap::new(),
             progressive_widening_constant: 2.0,
             progressive_widening_exponent: 0.5,
+            early_cut_off_turn: 1,
             early_cut_off_depth: 20,
         }
     }
@@ -600,7 +724,7 @@ where
             false
         }
     }
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         _current_turn: usize,
         state: &G::State,
@@ -609,17 +733,23 @@ where
         force: bool,
         mcts_config: &Config,
         _heuristic_config: &H::Config,
-    ) -> Option<G::Move> {
+    ) -> MCTSObject<G> {
         if let Some(moves) = &mut self.unexpanded_moves {
             if force || num_children < Self::allowed_children(visits, mcts_config) {
-                moves.pop()
+                moves
+                    .pop()
+                    .map(MCTSObject::Move)
+                    .unwrap_or(MCTSObject::None)
             } else {
-                None
+                MCTSObject::None
             }
         } else {
             let mut moves = G::available_moves(state).collect::<Vec<_>>();
             moves.shuffle(&mut rng());
-            let mv = moves.pop();
+            let mv = moves
+                .pop()
+                .map(MCTSObject::Move)
+                .unwrap_or(MCTSObject::None);
             self.unexpanded_moves = Some(moves);
             mv
         }
@@ -857,6 +987,7 @@ struct NoHeuristic {}
 impl HeuristicConfig for NoHeuristic {}
 impl<G: MCTSGame, S: SimulationScore<G>> Heuristic<G, S> for NoHeuristic {
     type Config = Self;
+    fn update_state(_state: &mut G::State, _heuristic_config: &Self::Config) {}
 }
 #[derive(Clone)]
 struct NoTranspositionTable {}
@@ -976,7 +1107,7 @@ where
         self.expansion_policy
             .should_expand(visits, num_children, mcts_config, heuristic_config)
     }
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         current_turn: usize,
         visits: usize,
@@ -984,9 +1115,9 @@ where
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move> {
+    ) -> MCTSObject<G> {
         let (state, ep) = (&self.state, &mut self.expansion_policy);
-        ep.pop_expandable_move(
+        ep.pop_expandable_object(
             current_turn,
             state,
             visits,
@@ -1092,7 +1223,6 @@ where
         Some(self.accumulated_value)
     }
 }
-use rand::prelude::IteratorRandom;
 type TwoPlayerPlainMCTS<G, H, MC, UP, EP, SP, MP, SO> =
     PlainMCTS<G, H, MC, UP, EP, SP, TwoPlayerScore, MP, SO>;
 #[derive(Clone, Copy)]
@@ -1212,14 +1342,21 @@ where
                 break 'selection_and_expansion;
             }
             let mut selected_path_node = None;
-            while let Some(mv) = tree.pop_target_expandable_move(
-                current_turn,
-                current_path_node,
-                force_expansion,
-                &self.mcts_config,
-                &self.heuristic_config,
-            ) {
-                let new_state = G::apply_move(tree.get_node_state(current_id), &mv);
+            loop {
+                let (new_state, mv) = match tree.pop_target_expandable_object(
+                    current_turn,
+                    current_path_node,
+                    force_expansion,
+                    &self.mcts_config,
+                    &self.heuristic_config,
+                ) {
+                    MCTSObject::Move(mv) => {
+                        let mut ns = G::apply_move(tree.get_node_state(current_id), &mv);
+                        H::update_state(&mut ns, &self.heuristic_config);
+                        (ns, mv)
+                    }
+                    MCTSObject::None => break,
+                };
                 if let Some(cached_node_id) = tree.get_cached_node_id(&new_state) {
                     let linked_path_node = tree.link_child(current_id, mv, cached_node_id);
                     if tree.get_target_visits(linked_path_node) == 0 {
@@ -1262,12 +1399,16 @@ where
                     ) {
                         break heuristic;
                     }
-                    current_state = G::apply_move(
+                    current_state = match SP::select_object(
+                        current_turn,
                         &current_state,
-                        &G::available_moves(&current_state)
-                            .choose(&mut rng())
-                            .expect("No available moves"),
-                    );
+                        depth,
+                        &self.mcts_config,
+                        &self.heuristic_config,
+                    ) {
+                        MCTSObject::Move(mv) => G::apply_move(&current_state, &mv),
+                        MCTSObject::None => panic!("No available object"),
+                    };
                     depth += 1;
                     if let Some(outcome) = G::evaluate(&current_state) {
                         break outcome.into();
@@ -1683,18 +1824,18 @@ where
         let num_children = self.count_children(id);
         self.nodes[id].should_expand(visits, num_children, mcts_config, heuristic_config)
     }
-    fn pop_target_expandable_move(
+    fn pop_target_expandable_object(
         &mut self,
         current_turn: usize,
         path_node: Self::PathNode,
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move> {
+    ) -> MCTSObject<G> {
         let visits = self.get_target_visits(path_node);
         let id = self.target(path_node);
         let num_children = self.count_children(id);
-        self.nodes[id].pop_expandable_move(
+        self.nodes[id].pop_expandable_object(
             current_turn,
             visits,
             num_children,
@@ -1862,6 +2003,7 @@ trait MCTSAlgo<G: MCTSGame, H: Heuristic<G, Self::Score>>: Sized + Clone + Sync 
     ) -> Option<G::Outcome>;
     fn select_move<'a>(&'a self, tree: &'a mut impl MCTSTree<G, H, Self>) -> (&'a G::Move, f32);
 }
+use rand::prelude::IteratorRandom;
 trait UCTPolicy<G: MCTSGame, Config: MCTSConfig<G::Player>>: Clone + Sync + Send {
     fn exploitation_score(accumulated_value: f32, visits: usize) -> f32 {
         if visits == 0 {
@@ -1881,6 +2023,11 @@ trait UCTPolicy<G: MCTSGame, Config: MCTSConfig<G::Player>>: Clone + Sync + Send
         mcts_config.exploration_constant() * ((parent_visits as f32).ln() / visits as f32).sqrt()
     }
 }
+#[derive(Clone)]
+enum MCTSObject<G: MCTSGame> {
+    Move(G::Move),
+    None,
+}
 trait ExpansionPolicy<
     G: MCTSGame,
     S: SimulationScore<G>,
@@ -1898,7 +2045,7 @@ trait ExpansionPolicy<
         false
     }
     #[allow(clippy::too_many_arguments)]
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         current_turn: usize,
         state: &G::State,
@@ -1907,7 +2054,7 @@ trait ExpansionPolicy<
         force: bool,
         mcts_config: &Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move>;
+    ) -> MCTSObject<G>;
     fn is_fully_expanded(&self) -> bool;
 }
 trait SimulationPolicy<
@@ -1925,6 +2072,18 @@ trait SimulationPolicy<
         _heuristic_config: &H::Config,
     ) -> Option<S> {
         None
+    }
+    fn select_object(
+        _current_turn: usize,
+        state: &G::State,
+        _depth: usize,
+        _mcts_config: &Config,
+        _heuristic_config: &H::Config,
+    ) -> MCTSObject<G> {
+        G::available_moves(state)
+            .choose(&mut rng())
+            .map(MCTSObject::Move)
+            .unwrap_or(MCTSObject::None)
     }
 }
 #[derive(Clone, Copy)]
@@ -1981,6 +2140,7 @@ trait GamePlayer: PartialEq + Eq + Hash + Clone + Copy + Sync + Send {}
 trait HeuristicConfig {}
 trait Heuristic<G: MCTSGame, S: SimulationScore<G>>: Clone + Sync + Send {
     type Config: HeuristicConfig + Clone + Sync + Send;
+    fn update_state(state: &mut G::State, heuristic_config: &Self::Config);
 }
 trait TranspositionTable<State, ID>: Clone + Sync + Send {
     fn new(expected_num_nodes: usize) -> Self;
@@ -2044,14 +2204,14 @@ where
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
     ) -> bool;
-    fn pop_target_expandable_move(
+    fn pop_target_expandable_object(
         &mut self,
         current_turn: usize,
         path_node: Self::PathNode,
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move>;
+    ) -> MCTSObject<G>;
     fn update_stats(&mut self, path_node: Self::PathNode, result: A::Score);
     fn update_solver(&mut self, path_node: Self::PathNode, previous_solver_changed: bool) -> bool;
     fn update_root_solver(&mut self) -> bool;
@@ -2097,7 +2257,7 @@ where
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
     ) -> bool;
-    fn pop_expandable_move(
+    fn pop_expandable_object(
         &mut self,
         current_turn: usize,
         visits: usize,
@@ -2105,7 +2265,7 @@ where
         force: bool,
         mcts_config: &A::Config,
         heuristic_config: &H::Config,
-    ) -> Option<G::Move>;
+    ) -> MCTSObject<G>;
     fn is_fully_expanded(&self) -> bool;
     fn set_outcome(&mut self, outcome: G::Outcome);
     fn get_outcome(&self) -> Option<G::Outcome>;
@@ -2238,6 +2398,51 @@ where
         self.walker.next(self.tree)
     }
 }
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct TTTBitMap {
+    cells: MyBitMap3x3,
+    owner: MyBitMap3x3,
+}
+impl TTTBitMap {
+    fn new() -> Self {
+        Self::default()
+    }
+    fn set_first(&mut self, index: CellIndex3x3) {
+        self.cells.set_cell(index);
+    }
+    fn set_second(&mut self, index: CellIndex3x3) {
+        self.cells.set_cell(index);
+        self.owner.set_cell(index);
+    }
+    fn get_status(&self) -> TicTacToeStatus {
+        for sl in MyBitMap3x3::SCORE_LINES
+            .into_iter()
+            .filter(|sl| *sl & self.cells == *sl)
+        {
+            if sl & !self.owner == sl {
+                return TicTacToeStatus::First;
+            }
+            if sl & self.owner == sl {
+                return TicTacToeStatus::Second;
+            }
+        }
+        if self.cells == MyBitMap3x3::ONES {
+            return TicTacToeStatus::Tie;
+        }
+        TicTacToeStatus::Vacant
+    }
+    fn iter_free(&self) -> impl Iterator<Item = CellIndex3x3> {
+        CellIndex3x3::ALL_CELLS
+            .into_iter()
+            .filter(|i| !self.cells.get_cell(*i))
+    }
+    fn count_first_cells(&self) -> u32 {
+        (self.cells & !self.owner).0.count_ones()
+    }
+    fn count_second_cells(&self) -> u32 {
+        (self.cells & self.owner).0.count_ones()
+    }
+}
 #[repr(i8)]
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
 enum TicTacToeStatus {
@@ -2251,9 +2456,6 @@ impl TicTacToeStatus {
     fn is_vacant(&self) -> bool {
         *self == Self::Vacant
     }
-    fn is_not_vacant(&self) -> bool {
-        *self != Self::Vacant
-    }
     fn evaluate(&self) -> Option<TwoPlayerOutcome> {
         match self {
             TicTacToeStatus::First => Some(TwoPlayerOutcome::FirstIsWinner),
@@ -2261,64 +2463,5 @@ impl TicTacToeStatus {
             TicTacToeStatus::Tie => Some(TwoPlayerOutcome::Draw),
             TicTacToeStatus::Vacant => None,
         }
-    }
-}
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
-struct TicTacToeGameData {
-    map: MyMap3x3<TicTacToeStatus>,
-}
-impl TicTacToeGameData {
-    const SCORE_LINES: [[CellIndex3x3; 3]; 8] = [
-        [CellIndex3x3::TL, CellIndex3x3::MM, CellIndex3x3::BR],
-        [CellIndex3x3::TR, CellIndex3x3::MM, CellIndex3x3::BL],
-        [CellIndex3x3::ML, CellIndex3x3::MM, CellIndex3x3::MR],
-        [CellIndex3x3::TM, CellIndex3x3::MM, CellIndex3x3::BM],
-        [CellIndex3x3::TL, CellIndex3x3::TM, CellIndex3x3::TR],
-        [CellIndex3x3::BL, CellIndex3x3::BM, CellIndex3x3::BR],
-        [CellIndex3x3::TL, CellIndex3x3::ML, CellIndex3x3::BL],
-        [CellIndex3x3::TR, CellIndex3x3::MR, CellIndex3x3::BR],
-    ];
-    fn new() -> Self {
-        TicTacToeGameData {
-            map: MyMap3x3::init(TicTacToeStatus::Vacant),
-        }
-    }
-    fn get_status(&self) -> TicTacToeStatus {
-        for score_line in Self::SCORE_LINES.iter() {
-            match score_line
-                .iter()
-                .map(|cell| *self.map.get_cell(*cell) as i8)
-                .sum()
-            {
-                3 => return TicTacToeStatus::First,
-                -3 => return TicTacToeStatus::Second,
-                _ => (),
-            }
-        }
-        if self.map.iterate().all(|(_, v)| v.is_not_vacant()) {
-            return TicTacToeStatus::Tie;
-        }
-        TicTacToeStatus::Vacant
-    }
-    fn set_cell_value(&mut self, cell: CellIndex3x3, value: TicTacToeStatus) {
-        self.map.set_cell(cell, value);
-    }
-    fn get_cell_value(&self, cell: CellIndex3x3) -> TicTacToeStatus {
-        *self.map.get_cell(cell)
-    }
-    fn count_first_cells(&self) -> usize {
-        self.map
-            .iterate()
-            .filter(|(_, v)| matches!(**v, TicTacToeStatus::First))
-            .count()
-    }
-    fn count_second_cells(&self) -> usize {
-        self.map
-            .iterate()
-            .filter(|(_, v)| matches!(**v, TicTacToeStatus::Second))
-            .count()
-    }
-    fn iter_map(&self) -> impl Iterator<Item = (CellIndex3x3, &TicTacToeStatus)> {
-        self.map.iterate()
     }
 }

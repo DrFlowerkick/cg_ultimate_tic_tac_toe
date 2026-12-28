@@ -2,11 +2,10 @@
 
 use super::{NextActionConstraint, UltTTTHeuristicConfig, UltTTTMCTSGame};
 use my_lib::{
-    my_map_3x3::CellIndex3x3,
+    my_map_3x3::{CellIndex3x3, MyBitMap3x3},
     my_mcts::{Heuristic, MCTSGame, SimulationScore, TwoPlayer, TwoPlayerScore},
     my_tic_tac_toe::TicTacToeStatus,
 };
-use std::collections::HashSet;
 
 #[derive(Clone)]
 pub struct UltTTTHeuristic {}
@@ -15,19 +14,20 @@ pub struct UltTTTHeuristic {}
 impl UltTTTHeuristic {
     pub fn get_constraint_factors(
         previous_player: TwoPlayer,
-        first_threats_of_mini_board: &HashSet<CellIndex3x3>,
-        first_meta_threats: &HashSet<CellIndex3x3>,
-        second_threats_of_mini_board: &HashSet<CellIndex3x3>,
-        second_meta_threats: &HashSet<CellIndex3x3>,
+        first_threats_of_mini_board: MyBitMap3x3,
+        first_meta_threats: MyBitMap3x3,
+        second_threats_of_mini_board: MyBitMap3x3,
+        second_meta_threats: MyBitMap3x3,
         mini_board_index: CellIndex3x3,
         constraint_factor: f32,
         direct_loss_value: f32,
     ) -> Result<(f32, f32), TwoPlayerScore> {
         // check direct win for current player, resulting from bad move of previous player
+        let mini_board_bit = mini_board_index.to_bit();
         match previous_player {
             TwoPlayer::First => {
-                if !second_threats_of_mini_board.is_empty()
-                    && second_meta_threats.contains(&mini_board_index)
+                if second_threats_of_mini_board.0 > 0
+                    && second_meta_threats.0 & mini_board_bit == mini_board_bit
                 {
                     // direct win for second
                     return Err(TwoPlayerScore {
@@ -46,8 +46,8 @@ impl UltTTTHeuristic {
                 ))
             }
             TwoPlayer::Second => {
-                if !first_threats_of_mini_board.is_empty()
-                    && first_meta_threats.contains(&mini_board_index)
+                if first_threats_of_mini_board.0 > 0
+                    && first_meta_threats.0 & mini_board_bit == mini_board_bit
                 {
                     // direct win for first
                     return Err(TwoPlayerScore {
@@ -68,17 +68,19 @@ impl UltTTTHeuristic {
         }
     }
     fn get_threat_overlap_ratio_for_previous_player(
-        previous_player_meta_threats: &HashSet<CellIndex3x3>,
-        current_player_threats: &HashSet<CellIndex3x3>,
+        previous_player_meta_threats: MyBitMap3x3,
+        current_player_threats: MyBitMap3x3,
     ) -> f32 {
-        if current_player_threats.is_empty() {
+        if current_player_threats.0 == 0 {
             // no threats for current player, so no distribution of constraint factor
             return 0.0;
         }
-        let num_previous_player_back_to_threat_line = previous_player_meta_threats
-            .intersection(current_player_threats)
-            .count();
-        num_previous_player_back_to_threat_line as f32 / current_player_threats.len() as f32
+        let num_previous_player_back_to_threat_line = (previous_player_meta_threats
+            & current_player_threats)
+            .0
+            .count_ones();
+        num_previous_player_back_to_threat_line as f32
+            / current_player_threats.0.count_ones() as f32
     }
     fn normalized_tanh(first_score: f32, second_score: f32, steepness: f32) -> f32 {
         // tanh is in range [-1.0, 1.0]
@@ -124,9 +126,19 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                 let mut second_threat_sum = 0.0;
 
                 // threats on status map
-                let (first_meta_threats, second_meta_threats) = state.status_map.get_threats();
+                let (mut first_meta_threats, mut second_meta_threats) =
+                    state.meta_map.get_threats();
+                // remove draw cells from threats
+                for index in state
+                    .status_map
+                    .iterate()
+                    .filter_map(|(i, s)| matches!(s, TicTacToeStatus::Tie).then_some(i))
+                {
+                    first_meta_threats.unset_cell(index);
+                    second_meta_threats.unset_cell(index);
+                }
 
-                for (status_index, status) in state.status_map.iter_map() {
+                for (status_index, status) in state.status_map.iterate() {
                     match status {
                         TicTacToeStatus::Tie => {
                             // tie mini board, no control, no threats
@@ -165,7 +177,7 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                                 num_first_meta_small_threats,
                                 num_second_meta_threats,
                                 num_second_meta_small_threats,
-                            ) = state.status_map.get_meta_cell_threats(status_index);
+                            ) = state.meta_map.get_meta_cell_threats(status_index);
                             let first_meta_factor = 1.0
                                 + heuristic_config.meta_cell_big_threat
                                     * num_first_meta_threats as f32
@@ -196,10 +208,10 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                                 match constraint_factor {
                                     Some(factor) => match UltTTTHeuristic::get_constraint_factors(
                                         state.previous_player,
-                                        &first_threats,
-                                        &first_meta_threats,
-                                        &second_threats,
-                                        &second_meta_threats,
+                                        first_threats,
+                                        first_meta_threats,
+                                        second_threats,
+                                        second_meta_threats,
                                         status_index,
                                         factor,
                                         heuristic_config.direct_loss_value,
@@ -218,17 +230,21 @@ impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
                             first_threat_sum += first_constraint_factor
                                 * first_meta_factor
                                 * cell_weight
-                                * first_threats.len() as f32;
+                                * first_threats.0.count_ones() as f32;
                             second_threat_sum += second_constraint_factor
                                 * second_meta_factor
                                 * cell_weight
-                                * second_threats.len() as f32;
+                                * second_threats.0.count_ones() as f32;
                         }
                     }
                 }
 
                 // meta progress: wins on status_map
-                let played_cells = state.status_map.count_non_vacant_cells();
+                let played_cells = state
+                    .status_map
+                    .iterate()
+                    .filter(|(_, s)| !matches!(s, TicTacToeStatus::Vacant))
+                    .count();
 
                 // calculate heuristic value
                 let progress = played_cells as f32 / 9.0;

@@ -54,8 +54,8 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
     for i in 0..number_of_matches {
         eprintln!("________match {}________", i + 1);
         let first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
-            UltTTTMCTSConfig::optimized_v05(),
-            UltTTTHeuristicConfig::optimized_v05(),
+            UltTTTMCTSConfig::optimized_v06(),
+            UltTTTHeuristicConfig::optimized_v06(),
         );
         let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
         let mut first_ult_ttt_game_data = UltTTT::new();
@@ -128,18 +128,14 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
         }
         eprintln!("Game ended");
         eprintln!("{}", first_ult_ttt_game_data);
-        match first_ult_ttt_game_data.status_map.get_status() {
-            TicTacToeStatus::First => {
+        match UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).unwrap() {
+            TwoPlayerOutcome::FirstIsWinner => {
                 eprintln!("first winner");
             }
-            TicTacToeStatus::Second => {
+            TwoPlayerOutcome::SecondIsWinner => {
                 eprintln!("second winner");
             }
-            TicTacToeStatus::Tie => eprintln!("tie"),
-            TicTacToeStatus::Vacant => {
-                eprintln!("vacant: Game ended without winner!?");
-                assert!(false, "vacant: Game ended without winner!?");
-            }
+            TwoPlayerOutcome::Draw => eprintln!("draw"),
         }
 
         let score =
@@ -175,8 +171,8 @@ fn test_mcts_ult_ttt_reset_root() {
         eprintln!("________match {}________", i + 1);
 
         let first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
-            UltTTTMCTSConfig::default(),
-            UltTTTHeuristicConfig::default(),
+            UltTTTMCTSConfig::optimized_v06(),
+            UltTTTHeuristicConfig::optimized_v06(),
         );
         let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
         let mut first_ult_ttt_game_data = UltTTT::new();
@@ -250,18 +246,14 @@ fn test_mcts_ult_ttt_reset_root() {
             turn_counter += 1;
         }
         eprint!("Game ended: ");
-        match first_ult_ttt_game_data.status_map.get_status() {
-            TicTacToeStatus::First => {
+        match UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).unwrap() {
+            TwoPlayerOutcome::FirstIsWinner => {
                 eprintln!("first winner");
             }
-            TicTacToeStatus::Second => {
+            TwoPlayerOutcome::SecondIsWinner => {
                 eprintln!("second winner");
             }
-            TicTacToeStatus::Tie => eprintln!("tie"),
-            TicTacToeStatus::Vacant => {
-                eprintln!("vacant: Game ended without winner!?");
-                assert!(false, "vacant: Game ended without winner!?");
-            }
+            TwoPlayerOutcome::Draw => eprintln!("draw"),
         }
         let score =
             TwoPlayerScore::from(UltTTTMCTSGame::evaluate(&first_ult_ttt_game_data).unwrap());

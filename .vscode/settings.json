@@ -11,6 +11,8 @@
     "serde",
     "statrs",
     "stringlike",
+    "TLBR",
+    "TRBL",
     "TTTMCTS",
     "ultttt",
     "UltTTTMCTSGame",

@@ -52,7 +52,13 @@ fn main() {
         MostVisitedAndMaxMean,
         SolverBounds<UTMGame>,
     >;
-    type UTMTree = PlainTree<UTMGame, UTHeuristic, UTM, HybridWithScoreCache, PlainTTHashMap<UT>>;
+    type UTMTree = PlainTree<
+        UTMGame,
+        UTHeuristic,
+        UTM,
+        HybridWithScoreCache,
+        PlainTTHashMap<UT>,
+    >;
     let mut game_data = UT::new();
     let mut mcts_ult_ttt = UTM::new(
         UTMConfig::optimized_v06_initial_phase(),
@@ -88,8 +94,10 @@ fn main() {
                             .optimized_v06_set_eb(TP::S);
                         turn_counter += 1;
                         let opp_action = (opponent_col as u8, opponent_row as u8);
-                        game_data =
-                            UTMGame::apply_move(&game_data, &UTMove::try_from(opp_action).unwrap());
+                        game_data = UTMGame::apply_move(
+                            &game_data,
+                            &UTMove::try_from(opp_action).unwrap(),
+                        );
                         if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1) {
                             eprintln!("Reset root of secondary_mcts_ult_ttt.");
                         }
@@ -103,8 +111,10 @@ fn main() {
                     eprintln!("time from opp perspective: {:?}", time_elapsed);
                     turn_counter += 1;
                     let opp_action = (opponent_col as u8, opponent_row as u8);
-                    game_data =
-                        UTMGame::apply_move(&game_data, &UTMove::try_from(opp_action).unwrap());
+                    game_data = UTMGame::apply_move(
+                        &game_data,
+                        &UTMove::try_from(opp_action).unwrap(),
+                    );
                     if !mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1) {
                         eprintln!("Reset root after opponent move in turn {}.", turn_counter);
                     }
@@ -170,12 +180,12 @@ fn main() {
 }
 #[derive(Debug, Clone, PartialEq)]
 struct UTMConfig {
-    base_config: BaseConfig<TP>,
+    bc: BaseConfig<TP>,
 }
 impl UTMConfig {
     fn optimized_v06() -> Self {
         UTMConfig {
-            base_config: BaseConfig {
+            bc: BaseConfig {
                 ec: 1.461,
                 eb: [(TP::F, 0.751), (TP::S, 0.832)].into(),
                 pwc: 3.451,
@@ -187,20 +197,26 @@ impl UTMConfig {
     }
     fn optimized_v06_initial_phase() -> Self {
         let mut config = Self::optimized_v06();
-        config.base_config.eb.clear();
+        config.bc.eb.clear();
         config
     }
     fn optimized_v06_set_eb(&mut self, my_playing_position: TP) {
         let config = Self::optimized_v06();
         match my_playing_position {
             TP::F => {
-                self.base_config.eb = config.base_config.eb;
+                self.bc.eb = config.bc.eb;
             }
             TP::S => {
                 let mut eb: HashMap<TP, f32> = HashMap::new();
-                eb.insert(TP::F, config.eb(TP::S));
-                eb.insert(TP::S, config.eb(TP::F));
-                self.base_config.eb = eb;
+                eb.insert(
+                    TP::F,
+                    config.eb(TP::S),
+                );
+                eb.insert(
+                    TP::S,
+                    config.eb(TP::F),
+                );
+                self.bc.eb = eb;
             }
         }
     }
@@ -208,7 +224,7 @@ impl UTMConfig {
 impl Default for UTMConfig {
     fn default() -> Self {
         UTMConfig {
-            base_config: BaseConfig {
+            bc: BaseConfig {
                 ec: 1.4,
                 eb: [(TP::F, 1.0), (TP::S, 1.0)].into(),
                 pwc: 2.0,
@@ -221,76 +237,76 @@ impl Default for UTMConfig {
 }
 impl MConfig<TP> for UTMConfig {
     fn ec(&self) -> f32 {
-        self.base_config.ec
+        self.bc.ec
     }
     fn eb(&self, player: TP) -> f32 {
-        self.base_config.eb(player)
+        self.bc.eb(player)
     }
     fn pwc(&self) -> f32 {
-        self.base_config.pwc
+        self.bc.pwc
     }
     fn pwe(&self) -> f32 {
-        self.base_config.pwe
+        self.bc.pwe
     }
     fn ecot(&self) -> usize {
-        self.base_config.ecot
+        self.bc.ecot
     }
     fn ecod(&self) -> usize {
-        self.base_config.ecod
+        self.bc.ecod
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct UTHeuristicConfig {
-    base_config: BaseHeuristicConfig,
-    control_base_weight: f32,
-    control_progress_offset: f32,
-    control_local_steepness: f32,
-    control_global_steepness: f32,
-    meta_cell_big_threat: f32,
-    meta_cell_small_threat: f32,
-    threat_steepness: f32,
-    constraint_factor: f32,
-    free_choice_constraint_factor: f32,
-    direct_loss_value: f32,
+    bc: BaseHeuristicConfig,
+    cbw: f32,
+    cpo: f32,
+    cls: f32,
+    cgs: f32,
+    mcbt: f32,
+    mcst: f32,
+    ts: f32,
+    cf: f32,
+    fccf: f32,
+    dlv: f32,
 }
 impl UTHeuristicConfig {
     fn optimized_v06() -> Self {
         UTHeuristicConfig {
-            base_config: BaseHeuristicConfig {
-                progressive_widening_initial_threshold: 0.775,
-                progressive_widening_decay_rate: 0.800,
-                early_cut_off_lower_bound: 0.000,
-                early_cut_off_upper_bound: 0.947,
-                max_turn: Some(47),
+            bc: BaseHeuristicConfig {
+                pwit: 0.775,
+                pwdr: 0.800,
+                ecolb: 0.000,
+                ecoub: 0.947,
+                mt: Some(47),
             },
-            control_base_weight: 0.599,
-            control_progress_offset: 0.340,
-            control_local_steepness: 0.070,
-            control_global_steepness: 0.101,
-            meta_cell_big_threat: 3.105,
-            meta_cell_small_threat: 0.788,
-            threat_steepness: 0.138,
-            constraint_factor: 1.139,
-            free_choice_constraint_factor: 1.853,
-            direct_loss_value: 0.0,
+            cbw: 0.599,
+            cpo: 0.340,
+            cls: 0.070,
+            cgs: 0.101,
+            mcbt: 3.105,
+            mcst: 0.788,
+            ts: 0.138,
+            cf: 1.139,
+            fccf: 1.853,
+            dlv: 0.0,
         }
     }
 }
 impl HeuristicConfig for UTHeuristicConfig {
-    fn progressive_widening_initial_threshold(&self) -> f32 {
-        self.base_config.progressive_widening_initial_threshold
+    fn pwit(&self) -> f32 {
+        self.bc.pwit
     }
-    fn progressive_widening_decay_rate(&self) -> f32 {
-        self.base_config.progressive_widening_decay_rate
+    fn pwdr(&self) -> f32 {
+        self.bc.pwdr
     }
-    fn early_cut_off_lower_bound(&self) -> f32 {
-        self.base_config.early_cut_off_lower_bound
+    fn ecolb(&self) -> f32 {
+        self.bc.ecolb
     }
-    fn early_cut_off_upper_bound(&self) -> f32 {
-        self.base_config.early_cut_off_upper_bound
+    fn ecoub(&self) -> f32 {
+        self.bc.ecoub
     }
-    fn max_turn(&self) -> Option<usize> {
-        self.base_config.max_turn
+    fn mt(&self) -> Option<usize> {
+        self.bc.mt
     }
 }
 impl Default for UTHeuristicConfig {
@@ -304,22 +320,23 @@ struct UTHeuristic {}
 impl UTHeuristic {
     fn get_constraint_factors(
         previous_player: TP,
-        first_threats_of_mini_board: &HashSet<CellIndex3x3>,
-        first_meta_threats: &HashSet<CellIndex3x3>,
-        second_threats_of_mini_board: &HashSet<CellIndex3x3>,
-        second_meta_threats: &HashSet<CellIndex3x3>,
-        mini_board_index: CellIndex3x3,
-        constraint_factor: f32,
-        direct_loss_value: f32,
+        first_threats_of_mini_board: BM3x3,
+        first_meta_threats: BM3x3,
+        second_threats_of_mini_board: BM3x3,
+        second_meta_threats: BM3x3,
+        mini_board_index: CI3x3,
+        cf: f32,
+        dlv: f32,
     ) -> Result<(f32, f32), TPScore> {
+        let mini_board_bit = mini_board_index.to_bit();
         match previous_player {
             TP::F => {
-                if !second_threats_of_mini_board.is_empty()
-                    && second_meta_threats.contains(&mini_board_index)
+                if second_threats_of_mini_board.0 > 0
+                    && second_meta_threats.0 & mini_board_bit == mini_board_bit
                 {
                     return Err(TPScore {
-                        first: direct_loss_value,
-                        second: 1.0 - direct_loss_value,
+                        first: dlv,
+                        second: 1.0 - dlv,
                     });
                 }
                 let first_threat_overlap_ratio =
@@ -328,17 +345,17 @@ impl UTHeuristic {
                         second_threats_of_mini_board,
                     );
                 Ok((
-                    1.0 + first_threat_overlap_ratio * constraint_factor,
-                    1.0 + (1.0 - first_threat_overlap_ratio) * constraint_factor,
+                    1.0 + first_threat_overlap_ratio * cf,
+                    1.0 + (1.0 - first_threat_overlap_ratio) * cf,
                 ))
             }
             TP::S => {
-                if !first_threats_of_mini_board.is_empty()
-                    && first_meta_threats.contains(&mini_board_index)
+                if first_threats_of_mini_board.0 > 0
+                    && first_meta_threats.0 & mini_board_bit == mini_board_bit
                 {
                     return Err(TPScore {
-                        first: 1.0 - direct_loss_value,
-                        second: direct_loss_value,
+                        first: 1.0 - dlv,
+                        second: dlv,
                     });
                 }
                 let second_threat_overlap_ratio =
@@ -347,23 +364,25 @@ impl UTHeuristic {
                         first_threats_of_mini_board,
                     );
                 Ok((
-                    1.0 + (1.0 - second_threat_overlap_ratio) * constraint_factor,
-                    1.0 + second_threat_overlap_ratio * constraint_factor,
+                    1.0 + (1.0 - second_threat_overlap_ratio) * cf,
+                    1.0 + second_threat_overlap_ratio * cf,
                 ))
             }
         }
     }
     fn get_threat_overlap_ratio_for_previous_player(
-        previous_player_meta_threats: &HashSet<CellIndex3x3>,
-        current_player_threats: &HashSet<CellIndex3x3>,
+        previous_player_meta_threats: BM3x3,
+        current_player_threats: BM3x3,
     ) -> f32 {
-        if current_player_threats.is_empty() {
+        if current_player_threats.0 == 0 {
             return 0.0;
         }
-        let num_previous_player_back_to_threat_line = previous_player_meta_threats
-            .intersection(current_player_threats)
-            .count();
-        num_previous_player_back_to_threat_line as f32 / current_player_threats.len() as f32
+        let num_previous_player_back_to_threat_line = (previous_player_meta_threats
+            & current_player_threats)
+            .0
+            .count_ones();
+        num_previous_player_back_to_threat_line as f32
+            / current_player_threats.0.count_ones() as f32
     }
     fn normalized_tanh(first_score: f32, second_score: f32, steepness: f32) -> f32 {
         let delta_score = steepness * (first_score - second_score);
@@ -378,36 +397,51 @@ impl Heuristic<UTMGame, TPScore> for UTHeuristic {
     ) -> TPScore {
         state.expected_score
     }
-    fn update_state(state: &mut <UTMGame as MGame>::State, heuristic_config: &Self::Config) {
+    fn update_state(
+        state: &mut <UTMGame as MGame>::State,
+        heuristic_config: &Self::Config,
+    ) {
         let score = match UTMGame::evaluate(state) {
             Some(value) => {
                 let score = TPScore::from(value);
-                <TPScore as SimulationScore<UTMGame>>::get_player_score(&score, TP::F)
+                <TPScore as SimulationScore<UTMGame>>::get_player_score(
+                    &score,
+                    TP::F,
+                )
             }
             None => {
                 let mut first_control_sum = 0.0;
                 let mut second_control_sum = 0.0;
                 let mut first_threat_sum = 0.0;
                 let mut second_threat_sum = 0.0;
-                let (first_meta_threats, second_meta_threats) = state.status_map.get_threats();
-                for (status_index, status) in state.status_map.iter_map() {
+                let (mut first_meta_threats, mut second_meta_threats) =
+                    state.meta_map.get_threats();
+                for index in state
+                    .status_map
+                    .iterate()
+                    .filter_map(|(i, s)| matches!(s, TTTStatus::Tie).then_some(i))
+                {
+                    first_meta_threats.unset_cell(index);
+                    second_meta_threats.unset_cell(index);
+                }
+                for (status_index, status) in state.status_map.iterate() {
                     match status {
-                        TicTacToeStatus::Tie => {
+                        TTTStatus::Tie => {
                             continue;
                         }
-                        TicTacToeStatus::F => {
+                        TTTStatus::F => {
                             first_control_sum += status_index.cell_weight();
                         }
-                        TicTacToeStatus::S => {
+                        TTTStatus::S => {
                             second_control_sum += status_index.cell_weight();
                         }
-                        TicTacToeStatus::Vacant => {
+                        TTTStatus::Vacant => {
                             let (first_control, second_control) =
                                 state.map.get_cell(status_index).get_board_control();
                             let first_control_score = UTHeuristic::normalized_tanh(
                                 first_control,
                                 second_control,
-                                heuristic_config.control_local_steepness,
+                                heuristic_config.cls,
                             );
                             let second_control_score = 1.0 - first_control_score;
                             first_control_sum += first_control_score * status_index.cell_weight();
@@ -420,42 +454,42 @@ impl Heuristic<UTMGame, TPScore> for UTHeuristic {
                                 num_first_meta_small_threats,
                                 num_second_meta_threats,
                                 num_second_meta_small_threats,
-                            ) = state.status_map.get_meta_cell_threats(status_index);
+                            ) = state.meta_map.get_meta_cell_threats(status_index);
                             let first_meta_factor = 1.0
-                                + heuristic_config.meta_cell_big_threat
+                                + heuristic_config.mcbt
                                     * num_first_meta_threats as f32
-                                + heuristic_config.meta_cell_small_threat
+                                + heuristic_config.mcst
                                     * num_first_meta_small_threats as f32;
                             let second_meta_factor = 1.0
-                                + heuristic_config.meta_cell_big_threat
+                                + heuristic_config.mcbt
                                     * num_second_meta_threats as f32
-                                + heuristic_config.meta_cell_small_threat
+                                + heuristic_config.mcst
                                     * num_second_meta_small_threats as f32;
-                            let constraint_factor = match state.next_action_constraint {
+                            let cf = match state.next_action_constraint {
                                 NextActionConstraint::MiniBoard(next_board)
                                     if status_index == next_board =>
                                 {
-                                    Some(heuristic_config.constraint_factor)
+                                    Some(heuristic_config.cf)
                                 }
                                 NextActionConstraint::MiniBoard(_) => None,
                                 NextActionConstraint::None => {
-                                    Some(heuristic_config.free_choice_constraint_factor)
+                                    Some(heuristic_config.fccf)
                                 }
                                 NextActionConstraint::Init => {
                                     unreachable!("Init is reserved for initial tree root node.")
                                 }
                             };
                             let (first_constraint_factor, second_constraint_factor) =
-                                match constraint_factor {
+                                match cf {
                                     Some(factor) => match UTHeuristic::get_constraint_factors(
                                         state.previous_player,
-                                        &first_threats,
-                                        &first_meta_threats,
-                                        &second_threats,
-                                        &second_meta_threats,
+                                        first_threats,
+                                        first_meta_threats,
+                                        second_threats,
+                                        second_meta_threats,
                                         status_index,
                                         factor,
-                                        heuristic_config.direct_loss_value,
+                                        heuristic_config.dlv,
                                     ) {
                                         Ok((first_factor, second_factor)) => {
                                             (first_factor, second_factor)
@@ -470,30 +504,34 @@ impl Heuristic<UTMGame, TPScore> for UTHeuristic {
                             first_threat_sum += first_constraint_factor
                                 * first_meta_factor
                                 * cell_weight
-                                * first_threats.len() as f32;
+                                * first_threats.0.count_ones() as f32;
                             second_threat_sum += second_constraint_factor
                                 * second_meta_factor
                                 * cell_weight
-                                * second_threats.len() as f32;
+                                * second_threats.0.count_ones() as f32;
                         }
                     }
                 }
-                let played_cells = state.status_map.count_non_vacant_cells();
+                let played_cells = state
+                    .status_map
+                    .iterate()
+                    .filter(|(_, s)| !matches!(s, TTTStatus::Vacant))
+                    .count();
                 let progress = played_cells as f32 / 9.0;
-                let control_weight = heuristic_config.control_base_weight
-                    + heuristic_config.control_progress_offset * progress;
+                let control_weight = heuristic_config.cbw
+                    + heuristic_config.cpo * progress;
                 let threat_weight = 1.0 - control_weight;
                 control_weight
                     * UTHeuristic::normalized_tanh(
                         first_control_sum,
                         second_control_sum,
-                        heuristic_config.control_global_steepness,
+                        heuristic_config.cgs,
                     )
                     + threat_weight
                         * UTHeuristic::normalized_tanh(
                             first_threat_sum,
                             second_threat_sum,
-                            heuristic_config.threat_steepness,
+                            heuristic_config.ts,
                         )
             }
         };
@@ -555,8 +593,8 @@ use std::cmp::Ordering;
 use std::fmt::Write;
 #[derive(Copy, Clone, PartialEq, Default)]
 struct UTMove {
-    status_index: CellIndex3x3,
-    mini_board_index: CellIndex3x3,
+    meta_index: CI3x3,
+    mini_index: CI3x3,
 }
 impl TryFrom<(u8, u8)> for UTMove {
     type Error = ();
@@ -566,34 +604,21 @@ impl TryFrom<(u8, u8)> for UTMove {
         let x_mini_board = cg_coordinates.0 % 3;
         let y_mini_board = cg_coordinates.1 % 3;
         Ok(UTMove {
-            status_index: CellIndex3x3::try_from((x_status, y_status))?,
-            mini_board_index: CellIndex3x3::try_from((x_mini_board, y_mini_board))?,
+            meta_index: CI3x3::try_from((x_status, y_status))?,
+            mini_index: CI3x3::try_from((x_mini_board, y_mini_board))?,
         })
     }
 }
 impl From<UTMove> for (u8, u8) {
     fn from(player_move: UTMove) -> (u8, u8) {
-        let (x_status, y_status) = player_move.status_index.into();
-        let (x_mini_board, y_mini_board) = player_move.mini_board_index.into();
+        let (x_status, y_status) = player_move.meta_index.into();
+        let (x_mini_board, y_mini_board) = player_move.mini_index.into();
         let x = x_status * 3 + x_mini_board;
         let y = y_status * 3 + y_mini_board;
         (x, y)
     }
 }
 impl UTMove {
-    fn valid_move(
-        status_index: CellIndex3x3,
-        mini_board_index: CellIndex3x3,
-        cell_value: &TicTacToeStatus,
-    ) -> Option<UTMove> {
-        match cell_value {
-            TicTacToeStatus::Vacant => Some(UTMove {
-                status_index,
-                mini_board_index,
-            }),
-            _ => None,
-        }
-    }
     fn execute_action(&self) -> String {
         let mut action_commando_string = String::new();
         let action = <(u8, u8)>::from(*self);
@@ -607,12 +632,13 @@ enum NextActionConstraint {
     #[default]
     Init,
     None,
-    MiniBoard(CellIndex3x3),
+    MiniBoard(CI3x3),
 }
 #[derive(Copy, Clone, Default)]
 struct UT {
-    map: MyMap3x3<TicTacToeGameData>,
-    status_map: TicTacToeGameData,
+    map: MyMap3x3<TTTBitMap>,
+    meta_map: TTTBitMap,
+    status_map: MyMap3x3<TTTStatus>,
     next_action_constraint: NextActionConstraint,
     current_player: TP,
     previous_player: TP,
@@ -621,6 +647,7 @@ struct UT {
 impl PartialEq for UT {
     fn eq(&self, other: &Self) -> bool {
         self.map == other.map
+            && self.meta_map == other.meta_map
             && self.status_map == other.status_map
             && self.next_action_constraint == other.next_action_constraint
             && self.current_player == other.current_player
@@ -631,6 +658,7 @@ impl Eq for UT {}
 impl Hash for UT {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.map.hash(state);
+        self.meta_map.hash(state);
         self.status_map.hash(state);
         self.next_action_constraint.hash(state);
         self.current_player.hash(state);
@@ -641,7 +669,8 @@ impl UT {
     fn new() -> Self {
         UT {
             map: MyMap3x3::new(),
-            status_map: TicTacToeGameData::new(),
+            meta_map: TTTBitMap::new(),
+            status_map: MyMap3x3::new(),
             next_action_constraint: NextActionConstraint::Init,
             current_player: TP::F,
             previous_player: TP::S,
@@ -653,7 +682,8 @@ impl UT {
         self.current_player = self.current_player.next_player();
     }
 }
-type HPWDefaultTTT = HeuristicProgressiveWidening<UTMGame, TPScore, UTHeuristic, UTMConfig>;
+type HPWDefaultTTT =
+    HeuristicProgressiveWidening<UTMGame, TPScore, UTHeuristic, UTMConfig>;
 #[derive(Debug, Clone, PartialEq)]
 struct UTMGame {}
 impl MGame for UTMGame {
@@ -666,70 +696,102 @@ impl MGame for UTMGame {
             NextActionConstraint::Init => Box::new(
                 state
                     .map
-                    .get_cell(CellIndex3x3::MM)
-                    .iter_map()
-                    .filter_map(|(i, c)| UTMove::valid_move(CellIndex3x3::MM, i, c)),
+                    .get_cell(CI3x3::MM)
+                    .iter_free()
+                    .map(|mini_index| UTMove {
+                        mini_index,
+                        meta_index: CI3x3::MM,
+                    }),
             ),
             NextActionConstraint::MiniBoard(constraint) => Box::new(
                 state
                     .map
                     .get_cell(constraint)
-                    .iter_map()
-                    .filter_map(move |(i, c)| UTMove::valid_move(constraint, i, c)),
+                    .iter_free()
+                    .map(move |mini_index| UTMove {
+                        mini_index,
+                        meta_index: constraint,
+                    }),
             ),
             NextActionConstraint::None => Box::new(
                 state
                     .status_map
-                    .iter_map()
+                    .iterate()
                     .filter_map(|(i, c)| match c {
-                        TicTacToeStatus::Vacant => Some(i),
+                        TTTStatus::Vacant => Some(i),
                         _ => None,
                     })
-                    .flat_map(move |status_cell| {
+                    .flat_map(|meta_index| {
                         state
                             .map
-                            .get_cell(status_cell)
-                            .iter_map()
-                            .filter_map(move |(i, c)| UTMove::valid_move(status_cell, i, c))
+                            .get_cell(meta_index)
+                            .iter_free()
+                            .map(move |mini_index| UTMove {
+                                mini_index,
+                                meta_index,
+                            })
                     }),
             ),
         }
     }
     fn apply_move(state: &Self::State, mv: &Self::Move) -> Self::State {
         let mut new_state = *state;
-        let status = match state.current_player {
-            TP::F => TicTacToeStatus::F,
-            TP::S => TicTacToeStatus::S,
-        };
-        new_state
-            .map
-            .get_cell_mut(mv.status_index)
-            .set_cell_value(mv.mini_board_index, status);
-        let status = new_state.map.get_cell(mv.status_index).get_status();
-        if !status.is_vacant() {
-            new_state.status_map.set_cell_value(mv.status_index, status);
+        match state.current_player {
+            TP::F => {
+                new_state
+                    .map
+                    .get_cell_mut(mv.meta_index)
+                    .set_first(mv.mini_index);
+            }
+            TP::S => {
+                new_state
+                    .map
+                    .get_cell_mut(mv.meta_index)
+                    .set_second(mv.mini_index);
+            }
         }
-        new_state.next_action_constraint = if new_state
-            .status_map
-            .get_cell_value(mv.mini_board_index)
-            .is_vacant()
-        {
-            NextActionConstraint::MiniBoard(mv.mini_board_index)
-        } else {
-            NextActionConstraint::None
-        };
+        match new_state.map.get_cell(mv.meta_index).get_status() {
+            TTTStatus::F => {
+                new_state.meta_map.set_first(mv.meta_index);
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TTTStatus::F);
+            }
+            TTTStatus::S => {
+                new_state.meta_map.set_second(mv.meta_index);
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TTTStatus::S);
+            }
+            TTTStatus::Tie => {
+                new_state.status_map.set_cell(mv.meta_index, TTTStatus::Tie);
+            }
+            TTTStatus::Vacant => (),
+        }
+        new_state.next_action_constraint =
+            if new_state.status_map.get_cell(mv.mini_index).is_vacant() {
+                NextActionConstraint::MiniBoard(mv.mini_index)
+            } else {
+                NextActionConstraint::None
+            };
         new_state.next_player();
         new_state
     }
     fn evaluate(state: &Self::State) -> Option<Self::Outcome> {
-        let mut status = state.status_map.get_status();
-        if status == TicTacToeStatus::Tie {
-            let my_squares = state.status_map.count_first_cells();
-            let opp_squares = state.status_map.count_second_cells();
-            status = match my_squares.cmp(&opp_squares) {
-                Ordering::Greater => TicTacToeStatus::F,
-                Ordering::Less => TicTacToeStatus::S,
-                Ordering::Equal => TicTacToeStatus::Tie,
+        let mut status = state.meta_map.get_status();
+        if status == TTTStatus::Tie
+            || (status == TTTStatus::Vacant
+                && state
+                    .status_map
+                    .iterate()
+                    .all(|(_, s)| !matches!(s, TTTStatus::Vacant)))
+        {
+            let first_cells = state.meta_map.count_first_cells();
+            let second_cells = state.meta_map.count_second_cells();
+            status = match first_cells.cmp(&second_cells) {
+                Ordering::Greater => TTTStatus::F,
+                Ordering::Less => TTTStatus::S,
+                Ordering::Equal => TTTStatus::Tie,
             };
         }
         status.evaluate()
@@ -742,9 +804,14 @@ impl MGame for UTMGame {
     }
 }
 use std::convert::TryFrom;
+use std::ops::BitAnd;
+use std::ops::BitAndAssign;
+use std::ops::BitOr;
+use std::ops::BitOrAssign;
+use std::ops::Not;
 #[repr(u8)]
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
-enum CellIndex3x3 {
+enum CI3x3 {
     #[default]
     TL = 0,
     TM = 1,
@@ -756,66 +823,80 @@ enum CellIndex3x3 {
     BM = 7,
     BR = 8,
 }
-impl CellIndex3x3 {
+impl CI3x3 {
+    const ALL_CELLS: [CI3x3; 9] = [
+        CI3x3::TL,
+        CI3x3::TM,
+        CI3x3::TR,
+        CI3x3::ML,
+        CI3x3::MM,
+        CI3x3::MR,
+        CI3x3::BL,
+        CI3x3::BM,
+        CI3x3::BR,
+    ];
     fn cell_weight(&self) -> f32 {
         match self {
-            CellIndex3x3::MM => 4.0,
-            CellIndex3x3::TL | CellIndex3x3::TR | CellIndex3x3::BL | CellIndex3x3::BR => 3.0,
-            CellIndex3x3::TM | CellIndex3x3::ML | CellIndex3x3::MR | CellIndex3x3::BM => 2.0,
+            CI3x3::MM => 4.0,
+            CI3x3::TL | CI3x3::TR | CI3x3::BL | CI3x3::BR => 3.0,
+            CI3x3::TM | CI3x3::ML | CI3x3::MR | CI3x3::BM => 2.0,
         }
     }
+    fn to_bit(&self) -> u16 {
+        1 << *self as u32
+    }
 }
-impl From<CellIndex3x3> for usize {
-    fn from(cell: CellIndex3x3) -> Self {
+impl From<CI3x3> for usize {
+    fn from(cell: CI3x3) -> Self {
         cell as usize
     }
 }
-impl TryFrom<usize> for CellIndex3x3 {
+impl TryFrom<usize> for CI3x3 {
     type Error = ();
     fn try_from(value: usize) -> Result<Self, Self::Error> {
         match value {
-            0 => Ok(CellIndex3x3::TL),
-            1 => Ok(CellIndex3x3::TM),
-            2 => Ok(CellIndex3x3::TR),
-            3 => Ok(CellIndex3x3::ML),
-            4 => Ok(CellIndex3x3::MM),
-            5 => Ok(CellIndex3x3::MR),
-            6 => Ok(CellIndex3x3::BL),
-            7 => Ok(CellIndex3x3::BM),
-            8 => Ok(CellIndex3x3::BR),
+            0 => Ok(CI3x3::TL),
+            1 => Ok(CI3x3::TM),
+            2 => Ok(CI3x3::TR),
+            3 => Ok(CI3x3::ML),
+            4 => Ok(CI3x3::MM),
+            5 => Ok(CI3x3::MR),
+            6 => Ok(CI3x3::BL),
+            7 => Ok(CI3x3::BM),
+            8 => Ok(CI3x3::BR),
             _ => Err(()),
         }
     }
 }
-impl TryFrom<(u8, u8)> for CellIndex3x3 {
+impl TryFrom<(u8, u8)> for CI3x3 {
     type Error = ();
     fn try_from(value: (u8, u8)) -> Result<Self, Self::Error> {
         match value {
-            (0, 0) => Ok(CellIndex3x3::TL),
-            (0, 1) => Ok(CellIndex3x3::TM),
-            (0, 2) => Ok(CellIndex3x3::TR),
-            (1, 0) => Ok(CellIndex3x3::ML),
-            (1, 1) => Ok(CellIndex3x3::MM),
-            (1, 2) => Ok(CellIndex3x3::MR),
-            (2, 0) => Ok(CellIndex3x3::BL),
-            (2, 1) => Ok(CellIndex3x3::BM),
-            (2, 2) => Ok(CellIndex3x3::BR),
+            (0, 0) => Ok(CI3x3::TL),
+            (0, 1) => Ok(CI3x3::TM),
+            (0, 2) => Ok(CI3x3::TR),
+            (1, 0) => Ok(CI3x3::ML),
+            (1, 1) => Ok(CI3x3::MM),
+            (1, 2) => Ok(CI3x3::MR),
+            (2, 0) => Ok(CI3x3::BL),
+            (2, 1) => Ok(CI3x3::BM),
+            (2, 2) => Ok(CI3x3::BR),
             _ => Err(()),
         }
     }
 }
-impl From<CellIndex3x3> for (u8, u8) {
-    fn from(cell: CellIndex3x3) -> Self {
+impl From<CI3x3> for (u8, u8) {
+    fn from(cell: CI3x3) -> Self {
         match cell {
-            CellIndex3x3::TL => (0, 0),
-            CellIndex3x3::TM => (0, 1),
-            CellIndex3x3::TR => (0, 2),
-            CellIndex3x3::ML => (1, 0),
-            CellIndex3x3::MM => (1, 1),
-            CellIndex3x3::MR => (1, 2),
-            CellIndex3x3::BL => (2, 0),
-            CellIndex3x3::BM => (2, 1),
-            CellIndex3x3::BR => (2, 2),
+            CI3x3::TL => (0, 0),
+            CI3x3::TM => (0, 1),
+            CI3x3::TR => (0, 2),
+            CI3x3::ML => (1, 0),
+            CI3x3::MM => (1, 1),
+            CI3x3::MR => (1, 2),
+            CI3x3::BL => (2, 0),
+            CI3x3::BM => (2, 1),
+            CI3x3::BR => (2, 2),
         }
     }
 }
@@ -829,23 +910,84 @@ impl<T: Default + Clone + Copy> MyMap3x3<T> {
             cells: [T::default(); 9],
         }
     }
-    fn init(value: T) -> Self {
-        MyMap3x3 { cells: [value; 9] }
-    }
-    fn get_cell(&self, index: CellIndex3x3) -> &T {
+    fn get_cell(&self, index: CI3x3) -> &T {
         &self.cells[usize::from(index)]
     }
-    fn get_cell_mut(&mut self, index: CellIndex3x3) -> &mut T {
+    fn get_cell_mut(&mut self, index: CI3x3) -> &mut T {
         &mut self.cells[usize::from(index)]
     }
-    fn set_cell(&mut self, index: CellIndex3x3, value: T) {
+    fn set_cell(&mut self, index: CI3x3, value: T) {
         self.cells[usize::from(index)] = value;
     }
-    fn iterate(&self) -> impl Iterator<Item = (CellIndex3x3, &T)> {
+    fn iterate(&self) -> impl Iterator<Item = (CI3x3, &T)> {
         self.cells
             .iter()
             .enumerate()
-            .map(|(i, cell)| (CellIndex3x3::try_from(i).unwrap(), cell))
+            .map(|(i, cell)| (CI3x3::try_from(i).unwrap(), cell))
+    }
+}
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
+struct BM3x3(u16);
+impl BM3x3 {
+    const ONES: BM3x3 = BM3x3(0b111_111_111);
+    const TOP: BM3x3 = BM3x3(0b000_000_111);
+    const MLR: BM3x3 = BM3x3(0b000_111_000);
+    const BOTTOM: BM3x3 = BM3x3(0b111_000_000);
+    const LEFT: BM3x3 = BM3x3(0b001_001_001);
+    const MTB: BM3x3 = BM3x3(0b010_010_010);
+    const RIGHT: BM3x3 = BM3x3(0b100_100_100);
+    const TLBR: BM3x3 = BM3x3(0b100_010_001);
+    const TRBL: BM3x3 = BM3x3(0b001_010_100);
+    const SCORE_LINES: [BM3x3; 8] = [
+        Self::TOP,
+        Self::MLR,
+        Self::BOTTOM,
+        Self::LEFT,
+        Self::MTB,
+        Self::RIGHT,
+        Self::TLBR,
+        Self::TRBL,
+    ];
+    fn new() -> Self {
+        BM3x3::default()
+    }
+    fn get_cell(&self, index: CI3x3) -> bool {
+        let mask = index.to_bit();
+        self.0 & mask == mask
+    }
+    fn set_cell(&mut self, index: CI3x3) {
+        self.0 |= index.to_bit();
+    }
+    fn unset_cell(&mut self, index: CI3x3) {
+        self.0 &= !index.to_bit();
+    }
+}
+impl BitAnd for BM3x3 {
+    type Output = Self;
+    fn bitand(self, rhs: Self) -> Self::Output {
+        Self(self.0 & rhs.0)
+    }
+}
+impl BitAndAssign for BM3x3 {
+    fn bitand_assign(&mut self, rhs: Self) {
+        *self = *self & rhs;
+    }
+}
+impl BitOr for BM3x3 {
+    type Output = Self;
+    fn bitor(self, rhs: Self) -> Self::Output {
+        Self(self.0 | rhs.0)
+    }
+}
+impl BitOrAssign for BM3x3 {
+    fn bitor_assign(&mut self, rhs: Self) {
+        *self = *self | rhs;
+    }
+}
+impl Not for BM3x3 {
+    type Output = Self;
+    fn not(self) -> Self::Output {
+        Self(!self.0)
     }
 }
 use std::collections::HashMap;
@@ -934,9 +1076,9 @@ where
         }
     }
     fn threshold(visits: usize, heuristic_config: &H::Config) -> f32 {
-        heuristic_config.progressive_widening_initial_threshold()
+        heuristic_config.pwit()
             * heuristic_config
-                .progressive_widening_decay_rate()
+                .pwdr()
                 .powi(visits as i32)
     }
 }
@@ -975,8 +1117,8 @@ where
         mcts_config: &Config,
         heuristic_config: &H::Config,
     ) -> MObject<G> {
-        if let Some(max_turn) = heuristic_config.max_turn()
-            && current_turn > max_turn
+        if let Some(mt) = heuristic_config.mt()
+            && current_turn > mt
         {
             if let Some(states) = &mut self.unexpanded_objects {
                 if force || num_children < Self::allowed_children(visits, mcts_config) {
@@ -1073,16 +1215,16 @@ where
         heuristic_config: &H::Config,
     ) -> Option<S> {
         if depth.is_multiple_of(mcts_config.ecot().min(1)) {
-            if let Some(max_turn) = heuristic_config.max_turn()
-                && current_turn > max_turn
+            if let Some(mt) = heuristic_config.mt()
+                && current_turn > mt
             {
                 None
             } else {
                 let heuristic = H::evaluate_state(state, heuristic_config);
                 let previous_player_score = heuristic.get_player_score(G::previous_player(state));
                 if depth >= mcts_config.ecod()
-                    || previous_player_score <= heuristic_config.early_cut_off_lower_bound()
-                    || previous_player_score >= heuristic_config.early_cut_off_upper_bound()
+                    || previous_player_score <= heuristic_config.ecolb()
+                    || previous_player_score >= heuristic_config.ecoub()
                 {
                     Some(heuristic)
                 } else {
@@ -1173,18 +1315,22 @@ impl<G: MGame<Player = TP, Outcome = TPOutcome>> SolverBounds<G> {
         -self.optimistic
     }
 }
-impl<G: MGame<Player = TP, Outcome = TPOutcome>> SolverPolicy<G> for SolverBounds<G> {
+impl<G: MGame<Player = TP, Outcome = TPOutcome>> SolverPolicy<G>
+    for SolverBounds<G>
+{
     fn set_outcome(&mut self, outcome: G::Outcome, current_player: G::Player) {
         match (outcome, current_player) {
             (TPOutcome::Draw, _) => {
                 self.pessimistic = WinDrawLoss::Draw;
                 self.optimistic = WinDrawLoss::Draw;
             }
-            (TPOutcome::FIsWinner, TP::F) | (TPOutcome::SIsWinner, TP::S) => {
+            (TPOutcome::FIsWinner, TP::F)
+            | (TPOutcome::SIsWinner, TP::S) => {
                 self.pessimistic = WinDrawLoss::Win;
                 self.optimistic = WinDrawLoss::Win;
             }
-            (TPOutcome::SIsWinner, TP::F) | (TPOutcome::FIsWinner, TP::S) => {
+            (TPOutcome::SIsWinner, TP::F)
+            | (TPOutcome::FIsWinner, TP::S) => {
                 self.pessimistic = WinDrawLoss::Loss;
                 self.optimistic = WinDrawLoss::Loss;
             }
@@ -1224,8 +1370,12 @@ impl<G: MGame<Player = TP, Outcome = TPOutcome>> SolverPolicy<G> for SolverBound
     fn get_guaranteed_outcome(&self, current_player: G::Player) -> Option<G::Outcome> {
         Some(match (self.pessimistic, current_player) {
             (WinDrawLoss::Draw, _) => TPOutcome::Draw,
-            (WinDrawLoss::Win, TP::F) | (WinDrawLoss::Loss, TP::S) => TPOutcome::FIsWinner,
-            (WinDrawLoss::Win, TP::S) | (WinDrawLoss::Loss, TP::F) => TPOutcome::SIsWinner,
+            (WinDrawLoss::Win, TP::F) | (WinDrawLoss::Loss, TP::S) => {
+                TPOutcome::FIsWinner
+            }
+            (WinDrawLoss::Win, TP::S) | (WinDrawLoss::Loss, TP::F) => {
+                TPOutcome::SIsWinner
+            }
         })
     }
     fn filter_select_move(&self, child: &Self) -> bool {
@@ -1279,38 +1429,38 @@ impl TP {
 impl GamePlayer for TP {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct BaseHeuristicConfig {
-    progressive_widening_initial_threshold: f32,
-    progressive_widening_decay_rate: f32,
-    early_cut_off_lower_bound: f32,
-    early_cut_off_upper_bound: f32,
-    max_turn: Option<usize>,
+    pwit: f32,
+    pwdr: f32,
+    ecolb: f32,
+    ecoub: f32,
+    mt: Option<usize>,
 }
 impl Default for BaseHeuristicConfig {
     fn default() -> Self {
         BaseHeuristicConfig {
-            progressive_widening_initial_threshold: 0.8,
-            progressive_widening_decay_rate: 0.95,
-            early_cut_off_lower_bound: 0.05,
-            early_cut_off_upper_bound: 0.95,
-            max_turn: None,
+            pwit: 0.8,
+            pwdr: 0.95,
+            ecolb: 0.05,
+            ecoub: 0.95,
+            mt: None,
         }
     }
 }
 impl HeuristicConfig for BaseHeuristicConfig {
-    fn progressive_widening_initial_threshold(&self) -> f32 {
-        self.progressive_widening_initial_threshold
+    fn pwit(&self) -> f32 {
+        self.pwit
     }
-    fn progressive_widening_decay_rate(&self) -> f32 {
-        self.progressive_widening_decay_rate
+    fn pwdr(&self) -> f32 {
+        self.pwdr
     }
-    fn early_cut_off_lower_bound(&self) -> f32 {
-        self.early_cut_off_lower_bound
+    fn ecolb(&self) -> f32 {
+        self.ecolb
     }
-    fn early_cut_off_upper_bound(&self) -> f32 {
-        self.early_cut_off_upper_bound
+    fn ecoub(&self) -> f32 {
+        self.ecoub
     }
-    fn max_turn(&self) -> Option<usize> {
-        self.max_turn
+    fn mt(&self) -> Option<usize> {
+        self.mt
     }
 }
 #[derive(Clone)]
@@ -1576,7 +1726,8 @@ where
         Some(self.visits)
     }
 }
-type TPPlainM<G, H, MC, UP, EP, SP, MP, SO> = PlainM<G, H, MC, UP, EP, SP, TPScore, MP, SO>;
+type TPPlainM<G, H, MC, UP, EP, SP, MP, SO> =
+    PlainM<G, H, MC, UP, EP, SP, TPScore, MP, SO>;
 #[derive(Clone, Copy)]
 struct PlainM<G, H, MC, UP, EP, SP, SS, MP, SO>
 where
@@ -1614,7 +1765,8 @@ where
         }
     }
 }
-impl<G, H, MC, UP, EP, SP, SS, MP, SO> MAlgo<G, H> for PlainM<G, H, MC, UP, EP, SP, SS, MP, SO>
+impl<G, H, MC, UP, EP, SP, SS, MP, SO> MAlgo<G, H>
+    for PlainM<G, H, MC, UP, EP, SP, SS, MP, SO>
 where
     G: MGame,
     H: Heuristic<G, SS>,
@@ -2356,8 +2508,11 @@ trait MAlgo<G: MGame, H: Heuristic<G, Self::Score>>: Sized + Clone + Sync + Send
         tree: &mut impl MTree<G, H, Self>,
         max_depth: usize,
     ) -> bool;
-    fn iterate(&self, tree: &mut impl MTree<G, H, Self>, current_turn: usize)
-    -> Option<G::Outcome>;
+    fn iterate(
+        &self,
+        tree: &mut impl MTree<G, H, Self>,
+        current_turn: usize,
+    ) -> Option<G::Outcome>;
     fn select_move<'a>(&'a self, tree: &'a mut impl MTree<G, H, Self>) -> (&'a G::Move, f32);
 }
 use rand::prelude::IteratorRandom;
@@ -2496,19 +2651,19 @@ trait MGame: Sized + Clone + Sync + Send {
 use std::hash::Hash;
 trait GamePlayer: PartialEq + Eq + Hash + Clone + Copy + Sync + Send {}
 trait HeuristicConfig {
-    fn progressive_widening_initial_threshold(&self) -> f32 {
+    fn pwit(&self) -> f32 {
         0.8
     }
-    fn progressive_widening_decay_rate(&self) -> f32 {
+    fn pwdr(&self) -> f32 {
         0.95
     }
-    fn early_cut_off_upper_bound(&self) -> f32 {
+    fn ecoub(&self) -> f32 {
         0.05
     }
-    fn early_cut_off_lower_bound(&self) -> f32 {
+    fn ecolb(&self) -> f32 {
         0.95
     }
-    fn max_turn(&self) -> Option<usize> {
+    fn mt(&self) -> Option<usize> {
         None
     }
 }
@@ -2773,143 +2928,97 @@ where
         self.walker.next(self.tree)
     }
 }
-#[repr(i8)]
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
-enum TicTacToeStatus {
-    #[default]
-    Vacant = 0,
-    F = 1,
-    S = -1,
-    Tie = 20,
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+struct TTTBitMap {
+    cells: BM3x3,
+    owner: BM3x3,
 }
-impl TicTacToeStatus {
-    fn is_vacant(&self) -> bool {
-        *self == Self::Vacant
-    }
-    fn is_not_vacant(&self) -> bool {
-        *self != Self::Vacant
-    }
-    fn evaluate(&self) -> Option<TPOutcome> {
-        match self {
-            TicTacToeStatus::F => Some(TPOutcome::FIsWinner),
-            TicTacToeStatus::S => Some(TPOutcome::SIsWinner),
-            TicTacToeStatus::Tie => Some(TPOutcome::Draw),
-            TicTacToeStatus::Vacant => None,
-        }
-    }
-}
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Default)]
-struct TicTacToeGameData {
-    map: MyMap3x3<TicTacToeStatus>,
-}
-impl TicTacToeGameData {
-    const SCORE_LINES: [[CellIndex3x3; 3]; 8] = [
-        [CellIndex3x3::TL, CellIndex3x3::MM, CellIndex3x3::BR],
-        [CellIndex3x3::TR, CellIndex3x3::MM, CellIndex3x3::BL],
-        [CellIndex3x3::ML, CellIndex3x3::MM, CellIndex3x3::MR],
-        [CellIndex3x3::TM, CellIndex3x3::MM, CellIndex3x3::BM],
-        [CellIndex3x3::TL, CellIndex3x3::TM, CellIndex3x3::TR],
-        [CellIndex3x3::BL, CellIndex3x3::BM, CellIndex3x3::BR],
-        [CellIndex3x3::TL, CellIndex3x3::ML, CellIndex3x3::BL],
-        [CellIndex3x3::TR, CellIndex3x3::MR, CellIndex3x3::BR],
-    ];
+impl TTTBitMap {
     fn new() -> Self {
-        TicTacToeGameData {
-            map: MyMap3x3::init(TicTacToeStatus::Vacant),
-        }
+        Self::default()
     }
-    fn get_status(&self) -> TicTacToeStatus {
-        for score_line in Self::SCORE_LINES.iter() {
-            match score_line
-                .iter()
-                .map(|cell| *self.map.get_cell(*cell) as i8)
-                .sum()
-            {
-                3 => return TicTacToeStatus::F,
-                -3 => return TicTacToeStatus::S,
-                _ => (),
+    fn is_vacant(&self, index: CI3x3) -> bool {
+        !self.cells.get_cell(index)
+    }
+    fn get_owner(&self, index: CI3x3) -> Option<bool> {
+        let bit = index.to_bit();
+        (self.cells.0 & bit == bit).then_some(self.owner.0 & bit == bit)
+    }
+    fn set_first(&mut self, index: CI3x3) {
+        self.cells.set_cell(index);
+    }
+    fn set_second(&mut self, index: CI3x3) {
+        self.cells.set_cell(index);
+        self.owner.set_cell(index);
+    }
+    fn get_status(&self) -> TTTStatus {
+        for sl in BM3x3::SCORE_LINES
+            .into_iter()
+            .filter(|sl| *sl & self.cells == *sl)
+        {
+            if sl & !self.owner == sl {
+                return TTTStatus::F;
+            }
+            if sl & self.owner == sl {
+                return TTTStatus::S;
             }
         }
-        if self.map.iterate().all(|(_, v)| v.is_not_vacant()) {
-            return TicTacToeStatus::Tie;
+        if self.cells == BM3x3::ONES {
+            return TTTStatus::Tie;
         }
-        TicTacToeStatus::Vacant
+        TTTStatus::Vacant
     }
-    fn set_cell_value(&mut self, cell: CellIndex3x3, value: TicTacToeStatus) {
-        self.map.set_cell(cell, value);
+    fn iter_free(&self) -> impl Iterator<Item = CI3x3> {
+        CI3x3::ALL_CELLS
+            .into_iter()
+            .filter(|i| !self.cells.get_cell(*i))
     }
-    fn get_cell_value(&self, cell: CellIndex3x3) -> TicTacToeStatus {
-        *self.map.get_cell(cell)
+    fn count_first_cells(&self) -> u32 {
+        (self.cells & !self.owner).0.count_ones()
     }
-    fn count_first_cells(&self) -> usize {
-        self.map
-            .iterate()
-            .filter(|(_, v)| matches!(**v, TicTacToeStatus::F))
-            .count()
+    fn count_second_cells(&self) -> u32 {
+        (self.cells & self.owner).0.count_ones()
     }
-    fn count_second_cells(&self) -> usize {
-        self.map
-            .iterate()
-            .filter(|(_, v)| matches!(**v, TicTacToeStatus::S))
-            .count()
-    }
-    fn iter_map(&self) -> impl Iterator<Item = (CellIndex3x3, &TicTacToeStatus)> {
-        self.map.iterate()
-    }
-    fn count_non_vacant_cells(&self) -> usize {
-        self.map
-            .iterate()
-            .filter(|(_, v)| v.is_not_vacant())
-            .count()
-    }
-    fn get_threats(&self) -> (HashSet<CellIndex3x3>, HashSet<CellIndex3x3>) {
-        let mut first_threats: HashSet<CellIndex3x3> = HashSet::new();
-        let mut second_threats: HashSet<CellIndex3x3> = HashSet::new();
-        for score_line in Self::SCORE_LINES.iter() {
-            let (threat, vacant) = score_line.iter().fold(
-                (0, CellIndex3x3::default()),
-                |(mut threat, mut vacant), element| {
-                    let cell_value = self.map.get_cell(*element);
-                    if cell_value.is_vacant() {
-                        vacant = *element;
-                    }
-                    threat += *cell_value as i8;
-                    (threat, vacant)
-                },
-            );
-            match threat {
-                2 => {
-                    first_threats.insert(vacant);
+    fn get_threats(&self) -> (BM3x3, BM3x3) {
+        let mut first_threats = BM3x3::new();
+        let mut second_threats = BM3x3::new();
+        for sl in BM3x3::SCORE_LINES {
+            let mask = self.cells & sl;
+            if mask.0.count_ones() == 2 {
+                let bit = sl & !mask;
+                if mask & !self.owner == mask {
+                    first_threats |= bit;
                 }
-                -2 => {
-                    second_threats.insert(vacant);
+                if mask & self.owner == mask {
+                    second_threats |= bit;
                 }
-                _ => (),
             }
         }
         (first_threats, second_threats)
     }
-    fn get_meta_cell_threats(&self, cell: CellIndex3x3) -> (u8, u8, u8, u8) {
-        if self.get_cell_value(cell).is_not_vacant() {
+    fn get_meta_cell_threats(&self, index: CI3x3) -> (u8, u8, u8, u8) {
+        if !self.is_vacant(index) {
             return (0, 0, 0, 0);
         }
         let mut first_meta_threats = 0;
         let mut first_meta_small_threats = 0;
         let mut second_meta_threats = 0;
         let mut second_meta_small_threats = 0;
-        for score_line in Self::SCORE_LINES.iter() {
-            if !score_line.contains(&cell) {
-                continue;
-            }
-            let threat: i8 = score_line
-                .iter()
-                .map(|&c| self.get_cell_value(c) as i8)
-                .sum();
-            match threat {
-                2 => first_meta_threats += 1,
-                1 => first_meta_small_threats += 1,
-                -1 => second_meta_small_threats += 1,
-                -2 => second_meta_threats += 1,
+        for sl in BM3x3::SCORE_LINES {
+            let mask = self.cells & sl;
+            match mask.0.count_ones() {
+                1 if mask & !self.owner == mask => {
+                    first_meta_small_threats += 1;
+                }
+                1 if mask & self.owner == mask => {
+                    second_meta_small_threats += 1;
+                }
+                2 if mask & !self.owner == mask => {
+                    first_meta_threats += 1;
+                }
+                2 if mask & self.owner == mask => {
+                    second_meta_threats += 1;
+                }
                 _ => (),
             }
         }
@@ -2921,20 +3030,40 @@ impl TicTacToeGameData {
         )
     }
     fn get_board_control(&self) -> (f32, f32) {
-        self.map.iterate().fold(
+        CI3x3::ALL_CELLS.into_iter().fold(
             (0.0, 0.0),
-            |(mut first_control, mut second_control), (cell, status)| {
-                match status {
-                    TicTacToeStatus::F => {
-                        first_control += cell.cell_weight();
+            |(mut first_control, mut second_control), index| {
+                if let Some(owner) = self.get_owner(index) {
+                    if owner {
+                        second_control += index.cell_weight();
+                    } else {
+                        first_control += index.cell_weight();
                     }
-                    TicTacToeStatus::S => {
-                        second_control += cell.cell_weight();
-                    }
-                    TicTacToeStatus::Vacant | TicTacToeStatus::Tie => {}
                 }
                 (first_control, second_control)
             },
         )
+    }
+}
+#[repr(i8)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug, Default)]
+enum TTTStatus {
+    #[default]
+    Vacant = 0,
+    F = 1,
+    S = -1,
+    Tie = 20,
+}
+impl TTTStatus {
+    fn is_vacant(&self) -> bool {
+        *self == Self::Vacant
+    }
+    fn evaluate(&self) -> Option<TPOutcome> {
+        match self {
+            TTTStatus::F => Some(TPOutcome::FIsWinner),
+            TTTStatus::S => Some(TPOutcome::SIsWinner),
+            TTTStatus::Tie => Some(TPOutcome::Draw),
+            TTTStatus::Vacant => None,
+        }
     }
 }

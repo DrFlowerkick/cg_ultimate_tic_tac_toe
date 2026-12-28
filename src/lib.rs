@@ -15,7 +15,7 @@ use my_lib::my_map_3x3::*;
 use my_lib::my_mcts::{
     HeuristicProgressiveWidening, MCTSGame, TwoPlayer, TwoPlayerOutcome, TwoPlayerScore,
 };
-use my_lib::my_tic_tac_toe::*;
+use my_lib::my_tic_tac_toe::{TicTacToeStatus, ttt_bit_map::*};
 
 use std::cmp::Ordering;
 use std::convert::TryFrom;
@@ -25,8 +25,8 @@ use std::hash::Hash;
 
 #[derive(Copy, Clone, PartialEq, Default)]
 pub struct UltTTTMove {
-    pub status_index: CellIndex3x3,
-    pub mini_board_index: CellIndex3x3,
+    pub meta_index: CellIndex3x3,
+    pub mini_index: CellIndex3x3,
 }
 
 impl TryFrom<(u8, u8)> for UltTTTMove {
@@ -38,16 +38,16 @@ impl TryFrom<(u8, u8)> for UltTTTMove {
         let y_mini_board = cg_coordinates.1 % 3;
 
         Ok(UltTTTMove {
-            status_index: CellIndex3x3::try_from((x_status, y_status))?,
-            mini_board_index: CellIndex3x3::try_from((x_mini_board, y_mini_board))?,
+            meta_index: CellIndex3x3::try_from((x_status, y_status))?,
+            mini_index: CellIndex3x3::try_from((x_mini_board, y_mini_board))?,
         })
     }
 }
 
 impl From<UltTTTMove> for (u8, u8) {
     fn from(player_move: UltTTTMove) -> (u8, u8) {
-        let (x_status, y_status) = player_move.status_index.into();
-        let (x_mini_board, y_mini_board) = player_move.mini_board_index.into();
+        let (x_status, y_status) = player_move.meta_index.into();
+        let (x_mini_board, y_mini_board) = player_move.mini_index.into();
         let x = x_status * 3 + x_mini_board;
         let y = y_status * 3 + y_mini_board;
         (x, y)
@@ -56,14 +56,14 @@ impl From<UltTTTMove> for (u8, u8) {
 
 impl UltTTTMove {
     pub fn valid_move(
-        status_index: CellIndex3x3,
-        mini_board_index: CellIndex3x3,
+        meta_index: CellIndex3x3,
+        mini_index: CellIndex3x3,
         cell_value: &TicTacToeStatus,
     ) -> Option<UltTTTMove> {
         match cell_value {
             TicTacToeStatus::Vacant => Some(UltTTTMove {
-                status_index,
-                mini_board_index,
+                meta_index,
+                mini_index,
             }),
             _ => None,
         }
@@ -87,8 +87,9 @@ pub enum NextActionConstraint {
 
 #[derive(Copy, Clone, Default)]
 pub struct UltTTT {
-    map: MyMap3x3<TicTacToeGameData>,
-    status_map: TicTacToeGameData,
+    map: MyMap3x3<TTTBitMap>,
+    meta_map: TTTBitMap,
+    status_map: MyMap3x3<TicTacToeStatus>,
     next_action_constraint: NextActionConstraint,
     current_player: TwoPlayer,
     previous_player: TwoPlayer,
@@ -98,6 +99,7 @@ pub struct UltTTT {
 impl PartialEq for UltTTT {
     fn eq(&self, other: &Self) -> bool {
         self.map == other.map
+            && self.meta_map == other.meta_map
             && self.status_map == other.status_map
             && self.next_action_constraint == other.next_action_constraint
             && self.current_player == other.current_player
@@ -110,6 +112,7 @@ impl Eq for UltTTT {}
 impl Hash for UltTTT {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
         self.map.hash(state);
+        self.meta_map.hash(state);
         self.status_map.hash(state);
         self.next_action_constraint.hash(state);
         self.current_player.hash(state);
@@ -121,7 +124,8 @@ impl UltTTT {
     pub fn new() -> Self {
         UltTTT {
             map: MyMap3x3::new(),
-            status_map: TicTacToeGameData::new(),
+            meta_map: TTTBitMap::new(),
+            status_map: MyMap3x3::new(),
             next_action_constraint: NextActionConstraint::Init,
             current_player: TwoPlayer::First,
             previous_player: TwoPlayer::Second,
@@ -138,9 +142,7 @@ impl UltTTT {
         self.current_player = self.current_player.next_player();
     }
     fn get_cell_value(&self, cell: UltTTTMove) -> TicTacToeStatus {
-        self.map
-            .get_cell(cell.status_index)
-            .get_cell_value(cell.mini_board_index)
+        self.map.get_cell(cell.meta_index).get(cell.mini_index)
     }
 }
 
@@ -194,30 +196,39 @@ impl MCTSGame for UltTTTMCTSGame {
                 state
                     .map
                     .get_cell(CellIndex3x3::MM)
-                    .iter_map()
-                    .filter_map(|(i, c)| UltTTTMove::valid_move(CellIndex3x3::MM, i, c)),
+                    .iter_free()
+                    .map(|mini_index| UltTTTMove {
+                        mini_index,
+                        meta_index: CellIndex3x3::MM,
+                    }),
             ),
             NextActionConstraint::MiniBoard(constraint) => Box::new(
                 state
                     .map
                     .get_cell(constraint)
-                    .iter_map()
-                    .filter_map(move |(i, c)| UltTTTMove::valid_move(constraint, i, c)),
+                    .iter_free()
+                    .map(move |mini_index| UltTTTMove {
+                        mini_index,
+                        meta_index: constraint,
+                    }),
             ),
             NextActionConstraint::None => Box::new(
                 state
                     .status_map
-                    .iter_map()
+                    .iterate()
                     .filter_map(|(i, c)| match c {
                         TicTacToeStatus::Vacant => Some(i),
                         _ => None,
                     })
-                    .flat_map(move |status_cell| {
+                    .flat_map(|meta_index| {
                         state
                             .map
-                            .get_cell(status_cell)
-                            .iter_map()
-                            .filter_map(move |(i, c)| UltTTTMove::valid_move(status_cell, i, c))
+                            .get_cell(meta_index)
+                            .iter_free()
+                            .map(move |mini_index| UltTTTMove {
+                                mini_index,
+                                meta_index,
+                            })
                     }),
             ),
         }
@@ -225,44 +236,69 @@ impl MCTSGame for UltTTTMCTSGame {
 
     fn apply_move(state: &Self::State, mv: &Self::Move) -> Self::State {
         let mut new_state = *state;
-        let status = match state.current_player {
-            TwoPlayer::First => TicTacToeStatus::First,
-            TwoPlayer::Second => TicTacToeStatus::Second,
-        };
         // apply the move for current player
-        new_state
-            .map
-            .get_cell_mut(mv.status_index)
-            .set_cell_value(mv.mini_board_index, status);
-        let status = new_state.map.get_cell(mv.status_index).get_status();
-        if !status.is_vacant() {
-            new_state.status_map.set_cell_value(mv.status_index, status);
+        match state.current_player {
+            TwoPlayer::First => {
+                new_state
+                    .map
+                    .get_cell_mut(mv.meta_index)
+                    .set_first(mv.mini_index);
+            }
+            TwoPlayer::Second => {
+                new_state
+                    .map
+                    .get_cell_mut(mv.meta_index)
+                    .set_second(mv.mini_index);
+            }
+        }
+        match new_state.map.get_cell(mv.meta_index).get_status() {
+            TicTacToeStatus::First => {
+                new_state.meta_map.set_first(mv.meta_index);
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TicTacToeStatus::First);
+            }
+            TicTacToeStatus::Second => {
+                new_state.meta_map.set_second(mv.meta_index);
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TicTacToeStatus::Second);
+            }
+            TicTacToeStatus::Tie => {
+                new_state
+                    .status_map
+                    .set_cell(mv.meta_index, TicTacToeStatus::Tie);
+            }
+            TicTacToeStatus::Vacant => (),
         }
 
-        // player_move.mini_board_index points to next TicTacToe for next player to set new value.
+        // player_move.mini_index points to next TicTacToe for next player to set new value.
         // if this TicTacToe status is not vacant (meaning there are no more cells to set), player can choose from all free cells
-        new_state.next_action_constraint = if new_state
-            .status_map
-            .get_cell_value(mv.mini_board_index)
-            .is_vacant()
-        {
-            NextActionConstraint::MiniBoard(mv.mini_board_index)
-        } else {
-            NextActionConstraint::None
-        };
+        new_state.next_action_constraint =
+            if new_state.status_map.get_cell(mv.mini_index).is_vacant() {
+                NextActionConstraint::MiniBoard(mv.mini_index)
+            } else {
+                NextActionConstraint::None
+            };
         // set the next player
         new_state.next_player();
         new_state
     }
 
     fn evaluate(state: &Self::State) -> Option<Self::Outcome> {
-        let mut status = state.status_map.get_status();
-        if status == TicTacToeStatus::Tie {
+        let mut status = state.meta_map.get_status();
+        if status == TicTacToeStatus::Tie
+            || (status == TicTacToeStatus::Vacant
+                && state
+                    .status_map
+                    .iterate()
+                    .all(|(_, s)| !matches!(s, TicTacToeStatus::Vacant)))
+        {
             // game finished without direct winner
             // count for each player number of won squares; most squares won wins game
-            let my_squares = state.status_map.count_first_cells();
-            let opp_squares = state.status_map.count_second_cells();
-            status = match my_squares.cmp(&opp_squares) {
+            let first_cells = state.meta_map.count_first_cells();
+            let second_cells = state.meta_map.count_second_cells();
+            status = match first_cells.cmp(&second_cells) {
                 Ordering::Greater => TicTacToeStatus::First,
                 Ordering::Less => TicTacToeStatus::Second,
                 Ordering::Equal => TicTacToeStatus::Tie,
