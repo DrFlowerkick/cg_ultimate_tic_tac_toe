@@ -1,7 +1,7 @@
 use my_lib::my_mcts::{
     DynamicCWithExplorationBoost, GuaranteedOutcome, HybridWithScoreCache, MCTSAlgo, MCTSGame,
     MostVisitedAndMaxMean, PlainTTHashMap, PlainTree, PruneToRoot, SolverBounds, TreeSize,
-    TwoPlayer, TwoPlayerPlainMCTS,
+    TwoPlayerPlainMCTS,
 };
 
 use std::io;
@@ -23,7 +23,7 @@ macro_rules! parse_input {
 fn main() {
     let mut start = Instant::now();
     let time_out_first_turn = Duration::from_millis(990);
-    let time_out_successive_turns = Duration::from_millis(80);
+    let time_out_successive_turns = Duration::from_millis(70);
     let time_out_rec_input = Duration::from_millis(1);
     let time_out_no_rec_iterations = Duration::from_millis(10);
     let time_out_codingame_input = Duration::from_millis(60_000);
@@ -78,9 +78,9 @@ fn main() {
         PlainTTHashMap<UltTTT>,
     >;
     let mut game_data = UltTTT::new();
-    let mut mcts_ult_ttt = UltTTTMCTS::new(
-        UltTTTMCTSConfig::optimized_v06_initial_phase(),
-        UltTTTHeuristicConfig::optimized_v06(),
+    let mcts_ult_ttt = UltTTTMCTS::new(
+        UltTTTMCTSConfig::optimized_v08(),
+        UltTTTHeuristicConfig::optimized_v08(),
     );
     let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
     mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1);
@@ -112,10 +112,6 @@ fn main() {
                             "I'm second player. Tree size: {}",
                             mcts_ult_ttt_tree.get_tree_size()
                         );
-                        // set exploration boost with me as Second
-                        mcts_ult_ttt
-                            .mcts_config
-                            .optimized_v06_set_exploration_boost(TwoPlayer::Second);
                         // opponent made a move, increment turn counter
                         turn_counter += 1;
                         // opponent is start player
@@ -130,10 +126,6 @@ fn main() {
                         }
                     } else {
                         eprintln!("I'm first player.");
-                        // set exploration boost with me as First
-                        mcts_ult_ttt
-                            .mcts_config
-                            .optimized_v06_set_exploration_boost(TwoPlayer::First);
                     }
                 } else {
                     // successive turn

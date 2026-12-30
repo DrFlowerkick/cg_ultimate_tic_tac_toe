@@ -1,12 +1,10 @@
 // configuration of UltTTT for MCTS and heuristic
 
-use std::collections::HashMap;
-
-use my_lib::my_mcts::{BaseConfig, BaseHeuristicConfig, HeuristicConfig, MCTSConfig, TwoPlayer};
+use my_lib::my_mcts::{BaseConfig, BaseHeuristicConfig, HeuristicConfig, MCTSConfig};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UltTTTMCTSConfig {
-    pub base_config: BaseConfig<TwoPlayer>,
+    pub base_config: BaseConfig,
 }
 
 // exploration_constant,progressive_widening_constant,progressive_widening_exponent,early_cut_off_depth,
@@ -19,7 +17,7 @@ impl UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.298,
-                exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
+                exploration_boost: 1.0,
                 progressive_widening_constant: 1.602,
                 progressive_widening_exponent: 0.333,
                 early_cut_off_turn: 1,
@@ -31,7 +29,7 @@ impl UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.992,
-                exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
+                exploration_boost: 1.0,
                 progressive_widening_constant: 1.584,
                 progressive_widening_exponent: 0.333,
                 early_cut_off_turn: 1,
@@ -43,40 +41,12 @@ impl UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.101,
-                exploration_boost: [(TwoPlayer::First, 1.490), (TwoPlayer::Second, 1.914)].into(),
+                exploration_boost: 1.4,
                 progressive_widening_constant: 1.222,
                 progressive_widening_exponent: 0.349,
                 early_cut_off_turn: 1,
                 early_cut_off_depth: 10,
             },
-        }
-    }
-    pub fn optimized_v05_initial_phase() -> Self {
-        let mut config = Self::optimized_v05();
-        config.base_config.exploration_boost.clear();
-        config
-    }
-    pub fn optimized_v05_set_exploration_boost(&mut self, my_playing_position: TwoPlayer) {
-        let config = Self::optimized_v05();
-        match my_playing_position {
-            TwoPlayer::First => {
-                self.base_config.exploration_boost = config.base_config.exploration_boost;
-            }
-            TwoPlayer::Second => {
-                // exploration boost in config is defined as
-                // me: First and opp: Second
-                // If my playing position is second, I have to switch the exploration boost parameters
-                let mut exploration_boost: HashMap<TwoPlayer, f32> = HashMap::new();
-                exploration_boost.insert(
-                    TwoPlayer::First,
-                    config.exploration_boost(TwoPlayer::Second),
-                );
-                exploration_boost.insert(
-                    TwoPlayer::Second,
-                    config.exploration_boost(TwoPlayer::First),
-                );
-                self.base_config.exploration_boost = exploration_boost;
-            }
         }
     }
 
@@ -86,7 +56,7 @@ impl UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.461,
-                exploration_boost: [(TwoPlayer::First, 0.751), (TwoPlayer::Second, 0.832)].into(),
+                exploration_boost: 0.8,
                 progressive_widening_constant: 3.451,
                 progressive_widening_exponent: 0.374,
                 early_cut_off_turn: 1,
@@ -94,32 +64,18 @@ impl UltTTTMCTSConfig {
             },
         }
     }
-    pub fn optimized_v06_initial_phase() -> Self {
-        let mut config = Self::optimized_v06();
-        config.base_config.exploration_boost.clear();
-        config
-    }
-    pub fn optimized_v06_set_exploration_boost(&mut self, my_playing_position: TwoPlayer) {
-        let config = Self::optimized_v06();
-        match my_playing_position {
-            TwoPlayer::First => {
-                self.base_config.exploration_boost = config.base_config.exploration_boost;
-            }
-            TwoPlayer::Second => {
-                // exploration boost in config is defined as
-                // me: First and opp: Second
-                // If my playing position is second, I have to switch the exploration boost parameters
-                let mut exploration_boost: HashMap<TwoPlayer, f32> = HashMap::new();
-                exploration_boost.insert(
-                    TwoPlayer::First,
-                    config.exploration_boost(TwoPlayer::Second),
-                );
-                exploration_boost.insert(
-                    TwoPlayer::Second,
-                    config.exploration_boost(TwoPlayer::First),
-                );
-                self.base_config.exploration_boost = exploration_boost;
-            }
+    // v08: 1.866,1.026,2.242,0.478,11.054,11.155,0.862,0.829,0.038,0.925,50.000,0.352,0.233,0.292,0.183,3.194,0.572,0.115,1.056,1.849,0.000
+    // v08 score: 0.895
+    pub fn optimized_v08() -> Self {
+        UltTTTMCTSConfig {
+            base_config: BaseConfig {
+                exploration_constant: 1.866,
+                exploration_boost: 1.026,
+                progressive_widening_constant: 2.242,
+                progressive_widening_exponent: 0.478,
+                early_cut_off_turn: 11,
+                early_cut_off_depth: 11,
+            },
         }
     }
 }
@@ -129,7 +85,7 @@ impl Default for UltTTTMCTSConfig {
         UltTTTMCTSConfig {
             base_config: BaseConfig {
                 exploration_constant: 1.4,
-                exploration_boost: [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into(),
+                exploration_boost: 1.0,
                 progressive_widening_constant: 2.0,
                 progressive_widening_exponent: 0.5,
                 early_cut_off_turn: 1,
@@ -139,12 +95,12 @@ impl Default for UltTTTMCTSConfig {
     }
 }
 
-impl MCTSConfig<TwoPlayer> for UltTTTMCTSConfig {
+impl MCTSConfig for UltTTTMCTSConfig {
     fn exploration_constant(&self) -> f32 {
         self.base_config.exploration_constant
     }
-    fn exploration_boost(&self, player: TwoPlayer) -> f32 {
-        self.base_config.exploration_boost(player)
+    fn exploration_boost(&self) -> f32 {
+        self.base_config.exploration_boost
     }
     fn progressive_widening_constant(&self) -> f32 {
         self.base_config.progressive_widening_constant
@@ -267,6 +223,30 @@ impl UltTTTHeuristicConfig {
             threat_steepness: 0.138,
             constraint_factor: 1.139,
             free_choice_constraint_factor: 1.853,
+            direct_loss_value: 0.0,
+        }
+    }
+
+    // v08: 1.866,1.026,2.242,0.478,11.054,11.155,0.862,0.829,0.038,0.925,50.000,0.352,0.233,0.292,0.183,3.194,0.572,0.115,1.056,1.849,0.000
+    // v08 score: 0.895
+    pub fn optimized_v08() -> Self {
+        UltTTTHeuristicConfig {
+            base_config: BaseHeuristicConfig {
+                progressive_widening_initial_threshold: 0.862,
+                progressive_widening_decay_rate: 0.829,
+                early_cut_off_lower_bound: 0.038,
+                early_cut_off_upper_bound: 0.925,
+                max_turn: Some(50),
+            },
+            control_base_weight: 0.352,
+            control_progress_offset: 0.233,
+            control_local_steepness: 0.292,
+            control_global_steepness: 0.183,
+            meta_cell_big_threat: 3.194,
+            meta_cell_small_threat: 0.572,
+            threat_steepness: 0.115,
+            constraint_factor: 1.056,
+            free_choice_constraint_factor: 1.849,
             direct_loss_value: 0.0,
         }
     }

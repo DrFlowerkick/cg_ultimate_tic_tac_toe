@@ -7,9 +7,9 @@ use super::{
 use anyhow::Context;
 use my_lib::my_mcts::{
     BaseConfig, BaseHeuristicConfig, DynamicC, DynamicCWithExplorationBoost, HybridWithScoreCache,
-    MCTSAlgo, MCTSConfig, MCTSGame, MostVisited, MostVisitedAndMaxMean, NoSolver,
-    NoTranspositionTable, NodeOnly, PlainMCTS, PlainTTHashMap, PlainTree, SimulationScore,
-    SolverBounds, TwoPlayer, TwoPlayerPlainMCTS, TwoPlayerScore,
+    MCTSAlgo, MCTSGame, MostVisited, MostVisitedAndMaxMean, NoSolver, NoTranspositionTable,
+    NodeOnly, PlainMCTS, PlainTTHashMap, PlainTree, SimulationScore, SolverBounds, TwoPlayer,
+    TwoPlayerPlainMCTS, TwoPlayerScore,
 };
 use my_lib::my_optimizer::{
     LogFormat, ObjectiveFunction, ParamBound, ParamDescriptor, increment_progress_counter_by,
@@ -137,20 +137,15 @@ pub fn run_match(
     config: Config,
     heuristic_is_start_player: bool,
 ) -> (f64, UltTTTMCTSTreeFirst, UltTTTMCTSTreeFirst) {
-    // Initial config without exploration_boost
-    let mut initial_config = config.mcts.clone();
-    initial_config.base_config.exploration_boost =
-        [(TwoPlayer::First, 1.0), (TwoPlayer::Second, 1.0)].into();
-
     // we use now full heuristic set as opponent (both players use UltTTTMCTSFirst)
-    let mut first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(initial_config, config.heuristic);
+    let first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(config.mcts, config.heuristic);
     let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
     let mut first_ult_ttt_game_data = UltTTT::new();
     first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt_tree, 2);
     let mut first_time_out = TIME_OUT_FIRST_TURN;
     let second_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
-        UltTTTMCTSConfig::optimized_v05(),
-        UltTTTHeuristicConfig::optimized_v05(),
+        UltTTTMCTSConfig::optimized_v08(),
+        UltTTTHeuristicConfig::optimized_v08(),
     );
     let mut second_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
     let mut second_ult_ttt_game_data = UltTTT::new();
@@ -174,9 +169,6 @@ pub fn run_match(
         // ToDo: check if solved!
         first_mcts_ult_ttt.iterate(&mut first_mcts_ult_ttt_tree, turn_counter);
     }
-    // apply exploration boost to config of first
-    first_mcts_ult_ttt.mcts_config.base_config.exploration_boost =
-        config.mcts.base_config.exploration_boost;
     // second second
     let start = Instant::now();
     while start.elapsed() < TIME_OUT_TREE_BUILD_UP {
@@ -289,42 +281,38 @@ impl TryFrom<&[f64]> for Config {
     type Error = anyhow::Error;
 
     fn try_from(value: &[f64]) -> Result<Self, Self::Error> {
-        if value.len() != 22 {
+        if value.len() != 21 {
             return Err(anyhow::anyhow!("Wrong number of parameters"));
         }
         Ok(Config {
             mcts: UltTTTMCTSConfig {
                 base_config: BaseConfig {
                     exploration_constant: value[0] as f32,
-                    exploration_boost: [
-                        (TwoPlayer::First, value[1] as f32),
-                        (TwoPlayer::Second, value[2] as f32),
-                    ]
-                    .into(),
-                    progressive_widening_constant: value[3] as f32,
-                    progressive_widening_exponent: value[4] as f32,
-                    early_cut_off_turn: value[5].round() as usize,
-                    early_cut_off_depth: value[6].round() as usize,
+                    exploration_boost: value[1] as f32,
+                    progressive_widening_constant: value[2] as f32,
+                    progressive_widening_exponent: value[3] as f32,
+                    early_cut_off_turn: value[4].round() as usize,
+                    early_cut_off_depth: value[5].round() as usize,
                 },
             },
             heuristic: UltTTTHeuristicConfig {
                 base_config: BaseHeuristicConfig {
-                    progressive_widening_initial_threshold: value[7] as f32,
-                    progressive_widening_decay_rate: value[8] as f32,
-                    early_cut_off_lower_bound: value[9] as f32,
-                    early_cut_off_upper_bound: value[10] as f32,
-                    max_turn: Some(value[11].round() as usize),
+                    progressive_widening_initial_threshold: value[6] as f32,
+                    progressive_widening_decay_rate: value[7] as f32,
+                    early_cut_off_lower_bound: value[8] as f32,
+                    early_cut_off_upper_bound: value[9] as f32,
+                    max_turn: Some(value[10].round() as usize),
                 },
-                control_base_weight: value[12] as f32,
-                control_progress_offset: value[13] as f32,
-                control_local_steepness: value[14] as f32,
-                control_global_steepness: value[15] as f32,
-                meta_cell_big_threat: value[16] as f32,
-                meta_cell_small_threat: value[17] as f32,
-                threat_steepness: value[18] as f32,
-                constraint_factor: value[19] as f32,
-                free_choice_constraint_factor: value[20] as f32,
-                direct_loss_value: value[21] as f32,
+                control_base_weight: value[11] as f32,
+                control_progress_offset: value[12] as f32,
+                control_local_steepness: value[13] as f32,
+                control_global_steepness: value[14] as f32,
+                meta_cell_big_threat: value[15] as f32,
+                meta_cell_small_threat: value[16] as f32,
+                threat_steepness: value[17] as f32,
+                constraint_factor: value[18] as f32,
+                free_choice_constraint_factor: value[19] as f32,
+                direct_loss_value: value[20] as f32,
             },
         })
     }
@@ -332,12 +320,9 @@ impl TryFrom<&[f64]> for Config {
 
 impl From<Config> for Vec<f64> {
     fn from(value: Config) -> Self {
-        let exploration_boost_first = value.mcts.exploration_boost(TwoPlayer::First) as f64;
-        let exploration_boost_second = value.mcts.exploration_boost(TwoPlayer::Second) as f64;
         vec![
             value.mcts.base_config.exploration_constant as f64,
-            exploration_boost_first,
-            exploration_boost_second,
+            value.mcts.base_config.exploration_boost as f64,
             value.mcts.base_config.progressive_widening_constant as f64,
             value.mcts.base_config.progressive_widening_exponent as f64,
             value.mcts.base_config.early_cut_off_turn as f64,
@@ -401,8 +386,7 @@ impl Config {
     pub fn parameter_names() -> Vec<String> {
         vec![
             "exploration_constant".into(),
-            "exploration_boost_first".into(),
-            "exploration_boost_second".into(),
+            "exploration_boost".into(),
             "progressive_widening_constant".into(),
             "progressive_widening_exponent".into(),
             "early_cut_off_turn".into(),
@@ -429,7 +413,7 @@ impl Config {
             mcts: UltTTTMCTSConfig {
                 base_config: BaseConfig {
                     exploration_constant: 1.0,
-                    exploration_boost: [(TwoPlayer::First, 0.5), (TwoPlayer::Second, 0.5)].into(),
+                    exploration_boost: 0.5,
                     progressive_widening_constant: 1.0,
                     progressive_widening_exponent: 1.0 / 3.0,
                     early_cut_off_turn: 1,
@@ -463,11 +447,11 @@ impl Config {
             mcts: UltTTTMCTSConfig {
                 base_config: BaseConfig {
                     exploration_constant: 2.0,
-                    exploration_boost: [(TwoPlayer::First, 2.5), (TwoPlayer::Second, 2.5)].into(),
+                    exploration_boost: 2.5,
                     progressive_widening_constant: 4.0,
                     progressive_widening_exponent: 2.0 / 3.0,
-                    early_cut_off_turn: 10,
-                    early_cut_off_depth: 35,
+                    early_cut_off_turn: 20,
+                    early_cut_off_depth: 50,
                 },
             },
             heuristic: UltTTTHeuristicConfig {
@@ -476,7 +460,7 @@ impl Config {
                     progressive_widening_decay_rate: 1.0,
                     early_cut_off_lower_bound: 0.1,
                     early_cut_off_upper_bound: 1.0,
-                    max_turn: Some(50),
+                    max_turn: Some(60),
                 },
                 control_base_weight: 0.6,
                 control_progress_offset: 0.4,

@@ -34,12 +34,21 @@ fn run() -> anyhow::Result<()> {
         .unwrap();
 
     let mut param_bounds = Config::param_bounds();
+    // These are way too many parameter
     let grid_list_config = vec![
+        ("exploration_constant", vec![0.5, 1.0, 1.5]),
+        ("exploration_boost", vec![0.5, 1.5, 2.5]),
+        ("progressive_widening_constant", vec![1.0, 2.5, 4.0]),
+        (
+            "progressive_widening_exponent",
+            vec![1.0 / 3.0, 0.5, 2.0 / 3.0],
+        ),
+        ("early_cut_off_turn", vec![1.0, 10.0, 20.0]),
+        ("early_cut_off_depth", vec![10.0, 30.0, 50.0]),
         ("meta_weight_base", vec![0.2, 0.3, 0.5]),
         ("meta_cell_big_threat", vec![2.0, 3.0, 4.0]),
         ("meta_cell_small_threat", vec![0.5, 1.0, 1.5]),
         ("constraint_factor", vec![1.0, 1.5, 2.0]),
-        ("direct_loss_value", vec![0.0, 0.005, 0.01, 0.025]),
     ];
     for (name, list) in grid_list_config {
         let name_index = param_bounds

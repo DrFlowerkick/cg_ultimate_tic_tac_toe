@@ -3,7 +3,7 @@
 use my_lib::my_mcts::{
     DefaultSimulationPolicy, DynamicC, GuaranteedOutcome, MCTSAlgo, MCTSGame,
     MostVisitedAndMaxMean, NoHeuristic, NoTranspositionTable, NodeOnlyWithScoreCache, PlainTree,
-    ProgressiveWidening, PruneToRoot, SolverBounds, TreeSize, TwoPlayer, TwoPlayerPlainMCTS,
+    ProgressiveWidening, PruneToRoot, SolverBounds, TreeSize, TwoPlayerPlainMCTS,
 };
 
 use std::io;
@@ -77,7 +77,7 @@ fn main() {
         NoTranspositionTable,
     >;
     let mut game_data = UltTTT::new();
-    let mut mcts_ult_ttt = UltTTTMCTS::new(UltTTTMCTSConfig::default(), NoHeuristic {});
+    let mcts_ult_ttt = UltTTTMCTS::new(UltTTTMCTSConfig::default(), NoHeuristic {});
     let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
     mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2);
 
@@ -108,10 +108,6 @@ fn main() {
                             "I'm second player. Tree size: {}",
                             mcts_ult_ttt_tree.get_tree_size()
                         );
-                        // set exploration boost with me as Second
-                        mcts_ult_ttt
-                            .mcts_config
-                            .optimized_v05_set_exploration_boost(TwoPlayer::Second);
                         // opponent made a move, increment turn counter
                         turn_counter += 1;
                         // opponent is start player
@@ -126,10 +122,6 @@ fn main() {
                         }
                     } else {
                         eprintln!("I'm first player.");
-                        // set exploration boost with me as First
-                        mcts_ult_ttt
-                            .mcts_config
-                            .optimized_v05_set_exploration_boost(TwoPlayer::First);
                     }
                 } else {
                     // successive turn
@@ -185,7 +177,8 @@ fn main() {
                     eprintln!(
                         "time from my perspective: {:?}\n\
                          total time of iterations: {:?}\n\
-                         Tree solved: {:?}\nwin probability: {}\n\
+                         Tree solved: {:?}\n\
+                         win probability: {}\n\
                          minimum possible result: {:?}\n\
                          Iterations of turn {}: {}\n\
                          Size of tree: {}",
