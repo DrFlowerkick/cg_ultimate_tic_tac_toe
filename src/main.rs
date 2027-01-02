@@ -1,7 +1,7 @@
 use my_lib::my_mcts::{
-    DynamicCWithExplorationBoost, GuaranteedOutcome, HybridWithScoreCache, MCTSAlgo, MCTSGame,
-    MostVisitedAndMaxMean, PlainTTHashMap, PlainTree, PruneToRoot, SolverBounds, TreeSize,
-    TwoPlayerPlainMCTS,
+    BaseConfig, DynamicCWithExplorationBoost, GuaranteedOutcome, HybridWithScoreCache, MCTSAlgo,
+    MCTSGame, MostVisitedAndMaxMean, PlainTTHashMap, PlainTree, PruneToRoot, SolverBounds,
+    TreeSize, TwoPlayerPlainMCTS,
 };
 
 use std::io;
@@ -10,8 +10,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use cg_ultimate_tic_tac_toe::{
-    HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig, UltTTTMCTSConfig,
-    UltTTTMCTSGame, UltTTTMove, UltTTTSimulationPolicy,
+    HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTMCTSConfig, UltTTTMCTSGame, UltTTTMove,
+    UltTTTSimulationPolicy,
 };
 
 macro_rules! parse_input {
@@ -63,7 +63,7 @@ fn main() {
     type UltTTTMCTS = TwoPlayerPlainMCTS<
         UltTTTMCTSGame,
         UltTTTHeuristic,
-        UltTTTMCTSConfig,
+        BaseConfig,
         DynamicCWithExplorationBoost,
         HPWDefaultTTT,
         UltTTTSimulationPolicy,
@@ -78,10 +78,8 @@ fn main() {
         PlainTTHashMap<UltTTT>,
     >;
     let mut game_data = UltTTT::new();
-    let mcts_ult_ttt = UltTTTMCTS::new(
-        UltTTTMCTSConfig::optimized_v08(),
-        UltTTTHeuristicConfig::optimized_v08(),
-    );
+    let mcts_ult_ttt =
+        UltTTTMCTS::new(UltTTTMCTSConfig::mcts_config(), UltTTTMCTSConfig::default());
     let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
     mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1);
 
@@ -171,28 +169,33 @@ fn main() {
                         mcts_ult_ttt.select_move(&mut mcts_ult_ttt_tree);
                     game_data = UltTTTMCTSGame::apply_move(&game_data, selected_move);
                     selected_move.execute_action();
+                    let my_time = instant_input_received.elapsed();
                     let guaranteed_outcome = mcts_ult_ttt_tree.get_guaranteed_outcome();
                     // set root to my move; we expect to always find root, since we selected move from existing nodes
                     assert!(mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 1));
-                    let prune_pred = |total_size: usize, size_from_root: usize| -> bool {
-                        total_size / size_from_root > 2
-                    };
+                    let prune_pred =
+                        |_: usize, _: usize| -> bool { turn_counter.is_multiple_of(2) };
+                    let start_pruning = Instant::now();
                     mcts_ult_ttt_tree.prune_to_root_if(prune_pred);
+                    let time_pruning = start_pruning.elapsed();
                     eprintln!(
                         "time from my perspective: {:?}\n\
+                         time of pruning: {:?}\n\
                          total time of iterations: {:?}\n\
-                         Tree solved: {:?}\nwin probability: {}\n\
-                         minimum possible result: {:?}\n\
                          Iterations of turn {}: {}\n\
                          Size of tree: {}",
-                        instant_input_received.elapsed(),
+                        my_time,
+                        time_pruning,
                         start.elapsed(),
-                        solver,
-                        win_probability,
-                        guaranteed_outcome,
                         turn_counter,
                         number_of_iterations,
                         mcts_ult_ttt_tree.get_tree_size()
+                    );
+                    eprintln!(
+                        "Tree solved: {:?}\n\
+                         minimum possible result: {:?}\n\
+                         win probability: {}\n",
+                        solver, guaranteed_outcome, win_probability,
                     );
                     // reset variables and timer
                     number_of_iterations = 0;

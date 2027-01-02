@@ -1,7 +1,7 @@
 // This version of main does not use any heuristic feature and no expansion boost
 
 use my_lib::my_mcts::{
-    DefaultSimulationPolicy, DynamicC, GuaranteedOutcome, MCTSAlgo, MCTSGame,
+    BaseConfig, DefaultSimulationPolicy, DynamicC, GuaranteedOutcome, MCTSAlgo, MCTSGame,
     MostVisitedAndMaxMean, NoHeuristic, NoTranspositionTable, NodeOnlyWithScoreCache, PlainTree,
     ProgressiveWidening, PruneToRoot, SolverBounds, TreeSize, TwoPlayerPlainMCTS,
 };
@@ -62,9 +62,9 @@ fn main() {
     type UltTTTMCTS = TwoPlayerPlainMCTS<
         UltTTTMCTSGame,
         NoHeuristic,
-        UltTTTMCTSConfig,
+        BaseConfig,
         DynamicC,
-        ProgressiveWidening<UltTTTMCTSGame, UltTTTMCTSConfig>,
+        ProgressiveWidening<UltTTTMCTSGame, BaseConfig>,
         DefaultSimulationPolicy,
         MostVisitedAndMaxMean,
         SolverBounds<UltTTTMCTSGame>,
@@ -77,7 +77,7 @@ fn main() {
         NoTranspositionTable,
     >;
     let mut game_data = UltTTT::new();
-    let mcts_ult_ttt = UltTTTMCTS::new(UltTTTMCTSConfig::default(), NoHeuristic {});
+    let mcts_ult_ttt = UltTTTMCTS::new(UltTTTMCTSConfig::mcts_config(), NoHeuristic {});
     let mut mcts_ult_ttt_tree = UltTTTMCTSTree::new(expected_num_nodes);
     mcts_ult_ttt.set_root(&game_data, &mut mcts_ult_ttt_tree, 2);
 

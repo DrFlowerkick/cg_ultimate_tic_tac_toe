@@ -71,6 +71,7 @@ include = [
     "is_vacant@impl TicTacToeStatus",
     "iter_free",
     "iterate@impl<T:Default+Clone+Copy> MyMap3x3<T>",
+    "mcts_config",
     "new@impl MyBitMap3x3",
     "new@impl<G,H,A,T> BfsWalker<G,H,A,T> whereG:MCTSGame,H:Heuristic<G,A::Score>,A:MCTSAlgo<G,H>,T:MCTSTree<G,H,A>,T::NodeID:std::hash::Hash,",
     "new@impl<G,H,A,USP,TT> PlainTree<G,H,A,USP,TT> whereG:MCTSGame,H:Heuristic<G,A::Score>,A:MCTSAlgo<G,H>,USP:UCTStatsPolicy<G,H,A>,TT:TranspositionTable<G::State,usize>,",
@@ -78,8 +79,6 @@ include = [
     "next@impl<G,H,A,T> BfsWalker<G,H,A,T> whereG:MCTSGame,H:Heuristic<G,A::Score>,A:MCTSAlgo<G,H>,T:MCTSTree<G,H,A>,T::NodeID:std::hash::Hash,",
     "next_player@impl TwoPlayer",
     "next_player@impl UltTTT",
-    "optimized_v08@impl UltTTTHeuristicConfig",
-    "optimized_v08@impl UltTTTMCTSConfig",
     "set_cell@impl MyBitMap3x3",
     "set_cell@impl<T:Default+Clone+Copy> MyMap3x3<T>",
     "set_first",
@@ -89,8 +88,7 @@ include = [
     "worst_for_parent"
 ]
 exclude = [
-    "get@impl TTTBitMap",
-    "optimized_v06@impl UltTTTMCTSConfig"
+    "get@impl TTTBitMap"
 ]
 [impl_blocks]
 include = [
@@ -99,7 +97,6 @@ include = [
     "impl BitOr for MyBitMap3x3",
     "impl BitOrAssign for MyBitMap3x3",
     "impl Default for BaseHeuristicConfig",
-    "impl Default for UltTTTHeuristicConfig",
     "impl Default for UltTTTMCTSConfig",
     "impl Eq for UltTTT",
     "impl From<CellIndex3x3> for (u8,u8)",
@@ -110,8 +107,8 @@ include = [
     "impl Hash for UltTTT",
     "impl Heuristic<UltTTTMCTSGame,TwoPlayerScore> for UltTTTHeuristic",
     "impl HeuristicConfig for BaseHeuristicConfig",
-    "impl HeuristicConfig for UltTTTHeuristicConfig",
-    "impl MCTSConfig for UltTTTMCTSConfig",
+    "impl HeuristicConfig for UltTTTMCTSConfig",
+    "impl MCTSConfig for BaseConfig",
     "impl MCTSGame for TTTBitMCTSGame",
     "impl MoveStats",
     "impl Neg for WinDrawLoss",
@@ -122,7 +119,6 @@ include = [
     "impl TryFrom<(u8,u8)> for CellIndex3x3",
     "impl TryFrom<usize> for CellIndex3x3",
     "impl TwoPlayer",
-    "impl UltTTTHeuristicConfig",
     "impl UltTTTMCTSConfig",
     "impl UltTTTMove",
     "impl<'a,G,H,A,T> Iterator for BfsIterator<'a,G,H,A,T> whereG:MCTSGame,H:Heuristic<G,A::Score>,A:MCTSAlgo<G,H>,T:MCTSTree<G,H,A>,T::NodeID:std::hash::Hash,",
@@ -142,6 +138,7 @@ include = [
     "impl<G,S,H,Config> Default for HeuristicProgressiveWidening<G,S,H,Config> whereG:MCTSGame,S:SimulationScore<G>,H:Heuristic<G,S>,Config:MCTSConfig,",
     "impl<G,S,H,Config> ExpansionPolicy<G,S,H,Config> for HeuristicProgressiveWidening<G,S,H,Config> whereG:MCTSGame,S:SimulationScore<G>,H:Heuristic<G,S>,Config:MCTSConfig,",
     "impl<G,S,H,Config> HeuristicProgressiveWidening<G,S,H,Config> whereG:MCTSGame,S:SimulationScore<G>,H:Heuristic<G,S>,Config:MCTSConfig,",
+    "impl<G,S,H,Config> SimulationPolicy<G,S,H,Config> for HeuristicCutoff whereG:MCTSGame,S:SimulationScore<G>,H:Heuristic<G,S>,Config:MCTSConfig,",
     "impl<G,S,H,Config> SimulationPolicy<G,S,H,Config> for UltTTTSimulationPolicy whereG:MCTSGame,S:SimulationScore<G>,H:Heuristic<G,S>,Config:MCTSConfig,",
     "impl<G,UCT,Config> UCTCache<G,UCT,Config> for ExploitationOnlyWithScoreCache whereG:MCTSGame,UCT:UCTPolicy<G,Config>,Config:MCTSConfig,",
     "impl<G,UCT,Config> UCTCache<G,UCT,Config> for ExplorationOnlyWithScoreCache whereG:MCTSGame,UCT:UCTPolicy<G,Config>,Config:MCTSConfig,",
@@ -149,9 +146,8 @@ include = [
     "impl<G:MCTSGame<Player=TwoPlayer,Outcome=TwoPlayerOutcome>> SolverBounds<G>",
     "impl<G:MCTSGame<Player=TwoPlayer,Outcome=TwoPlayerOutcome>> SolverPolicy<G> for SolverBounds<G>",
     "impl<G> SelectMovePolicy<G> for MostVisitedAndMaxMean whereG:MCTSGame,",
-    "impl<G,S,H,Config> SimulationPolicy<G,S,H,Config> for HeuristicCutoff whereG:MCTSGame,S:SimulationScore<G>,H:Heuristic<G,S>,Config:MCTSConfig,",
     "impl<G> SimulationScore<G> for TwoPlayerScore whereG:MCTSGame<Player=TwoPlayer,Outcome=TwoPlayerOutcome>,",
-    "impl<State,ID> TranspositionTable<State,ID> for TranspositionHashMap<State,ID> whereState:Eq+std::hash::Hash+Clone+Sync+Send,ID:Clone+Sync+Send,"
+    "impl<State,ID> TranspositionTable<State,ID> for TranspositionHashMap<State,ID> whereState:Eq+std::hash::Hash+Clone+Sync+Send,ID:Copy+Clone+Sync+Send+PartialOrd+SubAssign,"
 ]
 exclude = [
     "impl Default for BaseConfig",
@@ -159,7 +155,6 @@ exclude = [
     "impl Display for UltTTT",
     "impl From<TwoPlayer> for TicTacToeStatus",
     "impl HeuristicConfig for NoHeuristic",
-    "impl MCTSConfig for BaseConfig",
     "impl MCTSGame for TicTacToeMCTSGame",
     "impl std::fmt::Display for TTTBitMap",
     "impl std::fmt::Display for TicTacToeStatus",

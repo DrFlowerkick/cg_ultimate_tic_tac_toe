@@ -13,7 +13,7 @@ pub mod utilities;
 
 use my_lib::my_map_3x3::*;
 use my_lib::my_mcts::{
-    HeuristicProgressiveWidening, MCTSGame, TwoPlayer, TwoPlayerOutcome, TwoPlayerScore,
+    BaseConfig, HeuristicProgressiveWidening, MCTSGame, TwoPlayer, TwoPlayerOutcome, TwoPlayerScore,
 };
 use my_lib::my_tic_tac_toe::{TicTacToeStatus, ttt_bit_map::*};
 
@@ -179,7 +179,7 @@ impl Display for UltTTT {
 }
 
 pub type HPWDefaultTTT =
-    HeuristicProgressiveWidening<UltTTTMCTSGame, TwoPlayerScore, UltTTTHeuristic, UltTTTMCTSConfig>;
+    HeuristicProgressiveWidening<UltTTTMCTSGame, TwoPlayerScore, UltTTTHeuristic, BaseConfig>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct UltTTTMCTSGame {}

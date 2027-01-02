@@ -20,7 +20,7 @@ const EXPECTED_NUM_NODES_PLAIN: usize = 400_000;
 type UltTTTMCTSFirst = TwoPlayerPlainMCTS<
     UltTTTMCTSGame,
     UltTTTHeuristic,
-    UltTTTMCTSConfig,
+    BaseConfig,
     DynamicCWithExplorationBoost,
     HPWDefaultTTT,
     UltTTTSimulationPolicy,
@@ -37,9 +37,9 @@ type UltTTTMCTSTreeFirst = PlainTree<
 type UltTTTMCTSSecond = TwoPlayerPlainMCTS<
     UltTTTMCTSGame,
     NoHeuristic,
-    UltTTTMCTSConfig,
+    BaseConfig,
     DynamicCWithExplorationBoost,
-    ProgressiveWidening<UltTTTMCTSGame, UltTTTMCTSConfig>,
+    ProgressiveWidening<UltTTTMCTSGame, BaseConfig>,
     DefaultSimulationPolicy,
     MostVisitedAndMaxMean,
     SolverBounds<UltTTTMCTSGame>,
@@ -53,15 +53,13 @@ fn test_mcts_ult_ttt_heuristic_vs_no_heuristic() {
     let number_of_matches = 10;
     for i in 0..number_of_matches {
         eprintln!("________match {}________", i + 1);
-        let first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
-            UltTTTMCTSConfig::optimized_v06(),
-            UltTTTHeuristicConfig::optimized_v06(),
-        );
+        let first_mcts_ult_ttt: UltTTTMCTSFirst =
+            PlainMCTS::new(UltTTTMCTSConfig::mcts_config(), UltTTTMCTSConfig::default());
         let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
         let mut first_ult_ttt_game_data = UltTTT::new();
         let mut first_time_out = TIME_OUT_FIRST_TURN;
         let second_mcts_ult_ttt: UltTTTMCTSSecond =
-            PlainMCTS::new(UltTTTMCTSConfig::default(), NoHeuristic {});
+            PlainMCTS::new(BaseConfig::default(), NoHeuristic {});
         let mut second_mcts_ult_ttt_tree: UltTTTMCTSTreeSecond =
             PlainTree::new(EXPECTED_NUM_NODES_PLAIN);
         let mut second_ult_ttt_game_data = UltTTT::new();
@@ -170,15 +168,13 @@ fn test_mcts_ult_ttt_reset_root() {
     for i in 0..number_of_matches {
         eprintln!("________match {}________", i + 1);
 
-        let first_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
-            UltTTTMCTSConfig::optimized_v06(),
-            UltTTTHeuristicConfig::optimized_v06(),
-        );
+        let first_mcts_ult_ttt: UltTTTMCTSFirst =
+            PlainMCTS::new(UltTTTMCTSConfig::mcts_config(), UltTTTMCTSConfig::default());
         let mut first_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
         let mut first_ult_ttt_game_data = UltTTT::new();
         let mut first_time_out = TIME_OUT_FIRST_TURN;
         let second_mcts_ult_ttt: UltTTTMCTSSecond =
-            PlainMCTS::new(UltTTTMCTSConfig::default(), NoHeuristic {});
+            PlainMCTS::new(BaseConfig::default(), NoHeuristic {});
         let mut second_mcts_ult_ttt_tree: UltTTTMCTSTreeSecond =
             PlainTree::new(EXPECTED_NUM_NODES_PLAIN);
         let mut second_ult_ttt_game_data = UltTTT::new();

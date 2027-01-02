@@ -79,8 +79,8 @@ fn run() -> anyhow::Result<()> {
     println!("best parent config: {:?}", config);
 
     let correct_config = Config {
-        mcts: UltTTTMCTSConfig::new_optimized(),
-        heuristic: UltTTTHeuristicConfig::new_optimized(),
+        mcts: UltTTTMCTSConfig::mcts_config(),
+        heuristic: UltTTTMCTSConfig::default(),
     };
 
     println!("Correct Configuration for Evaluation: {:?}", correct_config);

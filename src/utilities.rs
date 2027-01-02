@@ -1,8 +1,8 @@
 // utilities for optimization
 
 use super::{
-    HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTHeuristicConfig, UltTTTMCTSConfig,
-    UltTTTMCTSGame, UltTTTSimulationPolicy,
+    HPWDefaultTTT, UltTTT, UltTTTHeuristic, UltTTTMCTSConfig, UltTTTMCTSGame,
+    UltTTTSimulationPolicy,
 };
 use anyhow::Context;
 use my_lib::my_mcts::{
@@ -99,7 +99,7 @@ impl ObjectiveFunction for UltTTTObjectiveFunction {
 pub type UltTTTMCTSFirst = TwoPlayerPlainMCTS<
     UltTTTMCTSGame,
     UltTTTHeuristic,
-    UltTTTMCTSConfig,
+    BaseConfig,
     DynamicCWithExplorationBoost,
     HPWDefaultTTT,
     UltTTTSimulationPolicy,
@@ -116,7 +116,7 @@ pub type UltTTTMCTSTreeFirst = PlainTree<
 pub type UltTTTMCTSSecond = TwoPlayerPlainMCTS<
     UltTTTMCTSGame,
     UltTTTHeuristic,
-    UltTTTMCTSConfig,
+    BaseConfig,
     DynamicC,
     HPWDefaultTTT,
     UltTTTSimulationPolicy,
@@ -143,10 +143,8 @@ pub fn run_match(
     let mut first_ult_ttt_game_data = UltTTT::new();
     first_mcts_ult_ttt.set_root(&first_ult_ttt_game_data, &mut first_mcts_ult_ttt_tree, 2);
     let mut first_time_out = TIME_OUT_FIRST_TURN;
-    let second_mcts_ult_ttt: UltTTTMCTSFirst = PlainMCTS::new(
-        UltTTTMCTSConfig::optimized_v08(),
-        UltTTTHeuristicConfig::optimized_v08(),
-    );
+    let second_mcts_ult_ttt: UltTTTMCTSFirst =
+        PlainMCTS::new(UltTTTMCTSConfig::mcts_config(), UltTTTMCTSConfig::default());
     let mut second_mcts_ult_ttt_tree: UltTTTMCTSTreeFirst = PlainTree::new(EXPECTED_NUM_NODES);
     let mut second_ult_ttt_game_data = UltTTT::new();
     second_mcts_ult_ttt.set_root(&second_ult_ttt_game_data, &mut second_mcts_ult_ttt_tree, 2);
@@ -273,8 +271,8 @@ pub fn run_match(
 
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Config {
-    pub mcts: UltTTTMCTSConfig,
-    pub heuristic: UltTTTHeuristicConfig,
+    pub mcts: BaseConfig,
+    pub heuristic: UltTTTMCTSConfig,
 }
 
 impl TryFrom<&[f64]> for Config {
@@ -285,17 +283,15 @@ impl TryFrom<&[f64]> for Config {
             return Err(anyhow::anyhow!("Wrong number of parameters"));
         }
         Ok(Config {
-            mcts: UltTTTMCTSConfig {
-                base_config: BaseConfig {
-                    exploration_constant: value[0] as f32,
-                    exploration_boost: value[1] as f32,
-                    progressive_widening_constant: value[2] as f32,
-                    progressive_widening_exponent: value[3] as f32,
-                    early_cut_off_turn: value[4].round() as usize,
-                    early_cut_off_depth: value[5].round() as usize,
-                },
+            mcts: BaseConfig {
+                exploration_constant: value[0] as f32,
+                exploration_boost: value[1] as f32,
+                progressive_widening_constant: value[2] as f32,
+                progressive_widening_exponent: value[3] as f32,
+                early_cut_off_turn: value[4].round() as usize,
+                early_cut_off_depth: value[5].round() as usize,
             },
-            heuristic: UltTTTHeuristicConfig {
+            heuristic: UltTTTMCTSConfig {
                 base_config: BaseHeuristicConfig {
                     progressive_widening_initial_threshold: value[6] as f32,
                     progressive_widening_decay_rate: value[7] as f32,
@@ -321,12 +317,12 @@ impl TryFrom<&[f64]> for Config {
 impl From<Config> for Vec<f64> {
     fn from(value: Config) -> Self {
         vec![
-            value.mcts.base_config.exploration_constant as f64,
-            value.mcts.base_config.exploration_boost as f64,
-            value.mcts.base_config.progressive_widening_constant as f64,
-            value.mcts.base_config.progressive_widening_exponent as f64,
-            value.mcts.base_config.early_cut_off_turn as f64,
-            value.mcts.base_config.early_cut_off_depth as f64,
+            value.mcts.exploration_constant as f64,
+            value.mcts.exploration_boost as f64,
+            value.mcts.progressive_widening_constant as f64,
+            value.mcts.progressive_widening_exponent as f64,
+            value.mcts.early_cut_off_turn as f64,
+            value.mcts.early_cut_off_depth as f64,
             value
                 .heuristic
                 .base_config
@@ -410,17 +406,15 @@ impl Config {
     }
     pub fn lower_bounds() -> Self {
         Config {
-            mcts: UltTTTMCTSConfig {
-                base_config: BaseConfig {
-                    exploration_constant: 1.0,
-                    exploration_boost: 0.5,
-                    progressive_widening_constant: 1.0,
-                    progressive_widening_exponent: 1.0 / 3.0,
-                    early_cut_off_turn: 1,
-                    early_cut_off_depth: 10,
-                },
+            mcts: BaseConfig {
+                exploration_constant: 1.0,
+                exploration_boost: 0.5,
+                progressive_widening_constant: 1.0,
+                progressive_widening_exponent: 1.0 / 3.0,
+                early_cut_off_turn: 1,
+                early_cut_off_depth: 10,
             },
-            heuristic: UltTTTHeuristicConfig {
+            heuristic: UltTTTMCTSConfig {
                 base_config: BaseHeuristicConfig {
                     progressive_widening_initial_threshold: 0.6,
                     progressive_widening_decay_rate: 0.8,
@@ -444,17 +438,15 @@ impl Config {
 
     pub fn upper_bounds() -> Self {
         Config {
-            mcts: UltTTTMCTSConfig {
-                base_config: BaseConfig {
-                    exploration_constant: 2.0,
-                    exploration_boost: 2.5,
-                    progressive_widening_constant: 4.0,
-                    progressive_widening_exponent: 2.0 / 3.0,
-                    early_cut_off_turn: 20,
-                    early_cut_off_depth: 50,
-                },
+            mcts: BaseConfig {
+                exploration_constant: 2.0,
+                exploration_boost: 2.5,
+                progressive_widening_constant: 4.0,
+                progressive_widening_exponent: 2.0 / 3.0,
+                early_cut_off_turn: 20,
+                early_cut_off_depth: 50,
             },
-            heuristic: UltTTTHeuristicConfig {
+            heuristic: UltTTTMCTSConfig {
                 base_config: BaseHeuristicConfig {
                     progressive_widening_initial_threshold: 0.9,
                     progressive_widening_decay_rate: 1.0,
@@ -518,9 +510,6 @@ mod tests {
     fn test_config_bounds() {
         let lower = Config::lower_bounds();
         let upper = Config::upper_bounds();
-        assert!(
-            lower.mcts.base_config.exploration_constant
-                < upper.mcts.base_config.exploration_constant
-        );
+        assert!(lower.mcts.exploration_constant < upper.mcts.exploration_constant);
     }
 }

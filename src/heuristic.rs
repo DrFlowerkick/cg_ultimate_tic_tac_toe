@@ -1,6 +1,6 @@
 // heuristic of UltTTT
 
-use super::{NextActionConstraint, UltTTTHeuristicConfig, UltTTTMCTSGame};
+use super::{NextActionConstraint, UltTTTMCTSConfig, UltTTTMCTSGame};
 use my_lib::{
     my_map_3x3::{CellIndex3x3, MyBitMap3x3},
     my_mcts::{Heuristic, MCTSGame, SimulationScore, TwoPlayer, TwoPlayerScore},
@@ -92,7 +92,7 @@ impl UltTTTHeuristic {
 }
 
 impl Heuristic<UltTTTMCTSGame, TwoPlayerScore> for UltTTTHeuristic {
-    type Config = UltTTTHeuristicConfig;
+    type Config = UltTTTMCTSConfig;
 
     fn evaluate_state(
         state: &<UltTTTMCTSGame as MCTSGame>::State,

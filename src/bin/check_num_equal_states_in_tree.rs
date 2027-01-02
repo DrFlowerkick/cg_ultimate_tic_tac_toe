@@ -13,8 +13,8 @@ fn main() {
 
 fn run() -> anyhow::Result<()> {
     let config = Config {
-        mcts: UltTTTMCTSConfig::new_optimized(),
-        heuristic: UltTTTHeuristicConfig::new_optimized(),
+        mcts: UltTTTMCTSConfig::mcts_config(),
+        heuristic: UltTTTMCTSConfig::default(),
     };
 
     println!("Running match...");
